@@ -1167,7 +1167,9 @@ export function parseSpreadsheetReturn(
     { re: /profit\s*before\s*tax|pbt/i, key: 'prftLossProfitBfrTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
     { re: /income\s*tax\s*expense|tax\s*expense/i, key: 'prftLossProvIncmTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
     { re: /profit\s*after\s*tax|net\s*profit|pat/i, key: 'prftLossProfitAfterTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
-    { re: /inventory|closing\s*stock|stock/i, key: 'appFundTotalInventory', section: 'Balance Sheet', subsection: 'Current Assets' },
+    { re: /^opening\s+(?:stock|inventory)$/i, key: 'prftLossOpenStock', section: 'Profit and Loss', subsection: 'Cost of Sales' },
+    { re: /^closing\s+(?:stock|inventory)$/i, key: 'prftLossClsStock', section: 'Profit and Loss', subsection: 'Cost of Sales' },
+    { re: /^(?:inventory|stock)(?:\s+on\s+hand)?$/i, key: 'appFundTotalInventory', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /trade\s*receivables|debtors|accounts\s*receivable/i, key: 'appFundAcntRcvble', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /cash\s*(and|&)?\s*bank/i, key: 'appFundTotBalAvailable', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /total\s*current\s*assets/i, key: 'appFundTotCurrAsset', section: 'Balance Sheet', subsection: 'Current Assets' },
@@ -1180,7 +1182,8 @@ export function parseSpreadsheetReturn(
     { key: 'srcFundSourceOfFund', re: /total\s*equity\s*and\s*liabilities|total\s*source\s*of\s*funds/i, section: 'Balance Sheet', subsection: 'Source of Funds Summary' },
   ];
 
-  let detectedTin = defaultMeta?.tin || 'SUPPORTING-TIN';
+  const fileIdentity = fileName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) || 'unnamed-file';
+  let detectedTin = defaultMeta?.tin || \`SUPPORTING-\${fileIdentity}\`;
   let detectedName = defaultMeta?.taxpayerName || fileName.replace(/\.(xlsx|xls|csv)$/i, '');
   let detectedFy = defaultMeta?.financialYear || 'Unknown FY';
 
@@ -1229,6 +1232,28 @@ export function parseSpreadsheetReturn(
     }
   }
 
+  let spreadsheetSortDateIso = '1900-01-01';
+  const fiscalYearMatch = detectedFy.match(/(20\d{2})\s*\/\s*(\d{2}|20\d{2})/);
+  const calendarYearMatch = detectedFy.match(/^FY?\s*(20\d{2})$/i);
+  if (fiscalYearMatch) {
+    const startYear = Number(fiscalYearMatch[1]);
+    const suffix = fiscalYearMatch[2];
+    let endYear = suffix.length === 2
+      ? Math.floor(startYear / 100) * 100 + Number(suffix)
+      : Number(suffix);
+    if (endYear < startYear) endYear += 100;
+    spreadsheetSortDateIso = \`\${endYear}-06-30\`;
+  } else if (calendarYearMatch) {
+    spreadsheetSortDateIso = \`\${calendarYearMatch[1]}-12-31\`;
+  }
+
+  if (detectedTin.startsWith('SUPPORTING-')) {
+    warnings.push('TIN was not identified in the spreadsheet or active taxpayer profile. A file-specific placeholder is used to prevent unrelated files being grouped under one false TIN; confirm the actual TIN in Taxpayer Profile.');
+  }
+  if (detectedFy === 'Unknown FY') {
+    warnings.push('Financial year was not identified. Confirm the reporting period and financial year before using comparative analysis.');
+  }
+
   return {
     id: `${detectedTin}_${detectedFy}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     fileName,
@@ -1247,7 +1272,7 @@ export function parseSpreadsheetReturn(
       periodFrom: '',
       periodTo: '',
       financialYear: detectedFy,
-      sortDateIso: '2025-06-30',
+      sortDateIso: spreadsheetSortDateIso,
       refId: '',
       taxPayerId: '',
       balanceSheetAsOn: detectedFy,
