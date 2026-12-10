@@ -216,7 +216,7 @@ function findBestHeaderCol(headers: string[], patterns: RegExp[]): string {
 
 function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: string[]): ExternalSourceType {
   const combined = `${fileName} ${sheetName} ${headers.join(' ')}`.toLowerCase();
-  if (/\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
+  if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
