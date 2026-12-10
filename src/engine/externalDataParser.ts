@@ -271,6 +271,7 @@ function suggestMappingForHeaders(
     /revenue/i,
     /government\s*payment/i,
     /gross\s*payment/i,
+    /amount\s*paid/i,
     /gross\s*amount/i,
     /sales/i,
     ...(sourceType === 'ifmis' || sourceType === 'efris_sales' || sourceType === 'wht_sales'
@@ -292,6 +293,7 @@ function suggestMappingForHeaders(
       : []),
   ]);
   const taxCol = findBestHeaderCol(headers, [
+    /tax\s*deducted/i,
     /wht\s*amount/i,
     /withholding\s*tax/i,
     /\bwht\b/i,
@@ -302,38 +304,38 @@ function suggestMappingForHeaders(
     /\bvat\b/i,
   ]);
   const counterpartyCol = sourceType === 'wht_sales'
-    ? findBestHeaderCol(headers, [/^taxpayer\\s*name$/i, /tax\\s*payer\\s*name/i, /withholding\\s*agent/i])
+    ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i, /tax\s*payer\s*name/i, /withholding\s*agent/i])
     : sourceType === 'wht_purchases'
-    ? findBestHeaderCol(headers, [/^supplier\\s*name$/i, /supplier|vendor|payee/i])
+    ? findBestHeaderCol(headers, [/^supplier\s*name$/i, /supplier|vendor|payee/i])
     : sourceType === 'efris_sales'
-    ? findBestHeaderCol(headers, [/tax\\s*payer\\s*buyer\\s*name/i, /buyer|customer|client/i])
+    ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer|customer|client/i])
     : sourceType === 'efris_purchases'
-    ? findBestHeaderCol(headers, [/legal\\s*name/i, /seller|supplier|vendor/i])
-    : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\\s*name/i, /description|particulars/i]);
+    ? findBestHeaderCol(headers, [/legal\s*name/i, /seller|supplier|vendor/i])
+    : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
-    /fdn|fiscal document|invoice\\s*no|voucher|receipt|reference|ref\\s*no/i,
+    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no/i,
   ]);
   const taxpayerTinCol = sourceType === 'efris_sales'
-    ? findBestHeaderCol(headers, [/^seller\\s*tin$/i, /supplier\\s*identification\\s*number/i])
+    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
     : sourceType === 'efris_purchases'
-    ? findBestHeaderCol(headers, [/taxpayer\\s*buyer\\s*tin/i, /^buyer\\s*tin$/i])
+    ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'wht_sales'
-    ? findBestHeaderCol(headers, [/supplier\\s*identification\\s*number/i, /^supplier\\s*tin$/i])
+    ? findBestHeaderCol(headers, [/supplier\s*identification\s*number/i, /^supplier\s*tin$/i])
     : sourceType === 'wht_purchases'
-    ? findBestHeaderCol(headers, [/taxpayer\\s*identification\\s*number/i, /^taxpayer\\s*tin$/i])
-    : findBestHeaderCol(headers, [/taxpayer\\s*tin|supplier\\s*tin|seller\\s*tin/i]);
+    ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
+    : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
   const counterpartyTinCol = sourceType === 'efris_sales'
-    ? findBestHeaderCol(headers, [/taxpayer\\s*buyer\\s*tin/i, /^buyer\\s*tin$/i])
+    ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'efris_purchases'
-    ? findBestHeaderCol(headers, [/^seller\\s*tin$/i, /supplier\\s*identification\\s*number/i])
+    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
     : sourceType === 'wht_sales'
-    ? findBestHeaderCol(headers, [/taxpayer\\s*identification\\s*number/i, /^taxpayer\\s*tin$/i])
+    ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
     : sourceType === 'wht_purchases'
-    ? findBestHeaderCol(headers, [/supplier\\s*identification\\s*number/i, /^supplier\\s*tin$/i])
-    : findBestHeaderCol(headers, [/counterparty\\s*tin|buyer\\s*tin|supplier\\s*tin/i]);
-  const taxRateCol = findBestHeaderCol(headers, [/^tax\\s*rate$/i, /wht\\s*rate/i, /withholding\\s*rate/i]);
-  const taxRemittedCol = findBestHeaderCol(headers, [/tax\\s*remitted/i, /amount\\s*remitted/i]);
-  const descriptionCol = findBestHeaderCol(headers, [/item\\s*name/i, /business\\s*activity/i, /payment\\s*nature/i, /^description$/i]);
+    ? findBestHeaderCol(headers, [/supplier\s*identification\s*number/i, /^supplier\s*tin$/i])
+    : findBestHeaderCol(headers, [/counterparty\s*tin|buyer\s*tin|supplier\s*tin/i]);
+  const taxRateCol = findBestHeaderCol(headers, [/^tax\s*rate$/i, /wht\s*rate/i, /withholding\s*rate/i]);
+  const taxRemittedCol = findBestHeaderCol(headers, [/tax\s*remitted/i, /amount\s*remitted/i]);
+  const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
 
   return {
     fyCol,
