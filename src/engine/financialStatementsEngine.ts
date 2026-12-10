@@ -336,16 +336,25 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     const warnings: string[] = [];
 
     const pbt = cv('prftLossProfitBfrTax');
-    const deprAdmin = cv('prftLossDepreciation') ?? 0;
-    const deprFact = cv('prftLossFactDepr') ?? 0;
+    const deprAdmin = cv('prftLossDepreciation');
+    const deprFact = cv('prftLossFactDepr');
     const totalDepr =
-      cv('prftLossDepreciation') !== null || cv('prftLossFactDepr') !== null
+      deprAdmin !== null && deprFact !== null
         ? Number((deprAdmin + deprFact).toFixed(2))
         : null;
-    const disposalLoss = cv('prftLossAssetDisposalLoss') ?? 0;
-    const disposalProfit = cv('prftLossDispDeprcbleProfit') ?? 0;
-    const unrealFxLoss = cv('prftLossUnRealExchng') ?? 0;
-    const unrealFxGain = cv('prftLossOthrUnRealizedGain') ?? 0;
+    const disposalLoss = cv('prftLossAssetDisposalLoss');
+    const disposalProfit = cv('prftLossDispDeprcbleProfit');
+    const unrealFxLoss = cv('prftLossUnRealExchng');
+    const unrealFxGain = cv('prftLossOthrUnRealizedGain');
+    const nonCashAdjustmentsComplete =
+      totalDepr !== null &&
+      disposalLoss !== null &&
+      disposalProfit !== null &&
+      unrealFxLoss !== null &&
+      unrealFxGain !== null;
+    if (!nonCashAdjustmentsComplete) {
+      warnings.push('One or more non-cash adjustment fields are missing; operating cash flow before working-capital changes is incomplete.');
+    }
 
     lines.push({
       id: 'cf_pbt',
@@ -365,7 +374,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       assumptionNote: 'Non-cash depreciation (Admin & Factory)',
     });
 
-    if (disposalLoss !== 0 || disposalProfit !== 0) {
+    if (disposalLoss !== null && disposalProfit !== null && (disposalLoss !== 0 || disposalProfit !== 0)) {
       lines.push({
         id: 'cf_disp_gl',
         section: 'Operating Activities',
@@ -376,7 +385,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       });
     }
 
-    if (unrealFxLoss !== 0 || unrealFxGain !== 0) {
+    if (unrealFxLoss !== null && unrealFxGain !== null && (unrealFxLoss !== 0 || unrealFxGain !== 0)) {
       lines.push({
         id: 'cf_ufx',
         section: 'Operating Activities',
@@ -388,11 +397,11 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     }
 
     let opBeforeWc: number | null = null;
-    if (pbt !== null) {
+    if (pbt !== null && nonCashAdjustmentsComplete) {
       opBeforeWc = Number(
         (
           pbt +
-          (totalDepr ?? 0) +
+          totalDepr +
           disposalLoss -
           disposalProfit +
           unrealFxLoss -
@@ -579,12 +588,12 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       recPrev !== null && recCurr !== null ? Number((recPrev - recCurr).toFixed(2)) : null;
 
     const ocaPrev =
-      pv('appFundOthrCurrAsset') !== null || pv('appFundTotLoanAdvncs') !== null
-        ? (pv('appFundOthrCurrAsset') ?? 0) + (pv('appFundTotLoanAdvncs') ?? 0)
+      pv('appFundOthrCurrAsset') !== null && pv('appFundTotLoanAdvncs') !== null
+        ? pv('appFundOthrCurrAsset')! + pv('appFundTotLoanAdvncs')!
         : null;
     const ocaCurr =
-      cv('appFundOthrCurrAsset') !== null || cv('appFundTotLoanAdvncs') !== null
-        ? (cv('appFundOthrCurrAsset') ?? 0) + (cv('appFundTotLoanAdvncs') ?? 0)
+      cv('appFundOthrCurrAsset') !== null && cv('appFundTotLoanAdvncs') !== null
+        ? cv('appFundOthrCurrAsset')! + cv('appFundTotLoanAdvncs')!
         : null;
     const dOca =
       ocaPrev !== null && ocaCurr !== null ? Number((ocaPrev - ocaCurr).toFixed(2)) : null;
@@ -594,15 +603,24 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     const dPay =
       payPrev !== null && payCurr !== null ? Number((payCurr - payPrev).toFixed(2)) : null;
 
-    const oclPrev =
-      (pv('appFundTotCurrLiab') ?? 0) -
-      (payPrev ?? 0) +
-      ((pv('appFundTotalProvision') ?? 0) - (pv('appFundProvisionForIT') ?? 0) - (pv('appFundProvDividend') ?? 0));
-    const oclCurr =
-      (cv('appFundTotCurrLiab') ?? 0) -
-      (payCurr ?? 0) +
-      ((cv('appFundTotalProvision') ?? 0) - (cv('appFundProvisionForIT') ?? 0) - (cv('appFundProvDividend') ?? 0));
-    const dOcl = Number((oclCurr - oclPrev).toFixed(2));
+    const oclPrevParts = [
+      pv('appFundTotCurrLiab'), payPrev, pv('appFundTotalProvision'),
+      pv('appFundProvisionForIT'), pv('appFundProvDividend'),
+    ];
+    const oclCurrParts = [
+      cv('appFundTotCurrLiab'), payCurr, cv('appFundTotalProvision'),
+      cv('appFundProvisionForIT'), cv('appFundProvDividend'),
+    ];
+    const oclPrev = oclPrevParts.every((value) => value !== null)
+      ? oclPrevParts[0]! - oclPrevParts[1]! + oclPrevParts[2]! - oclPrevParts[3]! - oclPrevParts[4]!
+      : null;
+    const oclCurr = oclCurrParts.every((value) => value !== null)
+      ? oclCurrParts[0]! - oclCurrParts[1]! + oclCurrParts[2]! - oclCurrParts[3]! - oclCurrParts[4]!
+      : null;
+    const dOcl =
+      oclPrev !== null && oclCurr !== null
+        ? Number((oclCurr - oclPrev).toFixed(2))
+        : null;
 
     lines.push({
       id: 'cf_wc_inv',
@@ -649,8 +667,8 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       });
     }
 
-    if (dInv !== null && dRec !== null && dPay !== null) {
-      wcNetChange = Number((dInv + dRec + (dOca ?? 0) + dPay + dOcl).toFixed(2));
+    if (dInv !== null && dRec !== null && dOca !== null && dPay !== null && dOcl !== null) {
+      wcNetChange = Number((dInv + dRec + dOca + dPay + dOcl).toFixed(2));
     }
 
     const cashFromOps =
@@ -668,18 +686,18 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     });
 
     // Income tax paid analysis: check Section H Tax Paid vs BS Provision for IT vs P&L Tax Expense
-    const secHTaxPaid = cv('compuTaxLiaTotTaxPaid') ?? 0;
-    const bsProvItPrev = pv('appFundProvisionForIT') ?? 0;
-    const bsProvItCurr = cv('appFundProvisionForIT') ?? 0;
-    const plTaxExp = cv('prftLossProvIncmTax') ?? 0;
+    const secHTaxPaid = cv('compuTaxLiaTotTaxPaid');
+    const bsProvItPrev = pv('appFundProvisionForIT');
+    const bsProvItCurr = cv('appFundProvisionForIT');
+    const plTaxExp = cv('prftLossProvIncmTax');
     let taxPaidCash: number | null = null;
     let taxBasis: CashFlowLineItem['basis'] = 'Requires supporting information';
     let taxNote = '';
-    if (secHTaxPaid > 0) {
+    if (secHTaxPaid !== null && secHTaxPaid > 0) {
       taxPaidCash = Number((-secHTaxPaid).toFixed(2));
       taxBasis = 'Reported';
       taxNote = `Sec. H tax paid (${fy})`;
-    } else if (plTaxExp === 0 && bsProvItPrev === 0 && bsProvItCurr === 0) {
+    } else if (secHTaxPaid === 0 && plTaxExp === 0 && bsProvItPrev === 0 && bsProvItCurr === 0) {
       taxPaidCash = 0;
       taxBasis = 'Reported';
       taxNote = 'Zero tax expense & zero paid';
@@ -700,7 +718,9 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     });
 
     netOperatingCashFlow =
-      cashFromOps !== null ? Number((cashFromOps + (taxPaidCash ?? 0)).toFixed(2)) : null;
+      cashFromOps !== null && taxPaidCash !== null
+        ? Number((cashFromOps + taxPaidCash).toFixed(2))
+        : null;
 
     lines.push({
       id: 'cf_net_op',
@@ -722,11 +742,14 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       grossFaPrev !== null && grossFaCurr !== null
         ? Number((grossFaCurr - grossFaPrev).toFixed(2))
         : null;
-    const s2Add = cv('addDurInitAllowTotal') ?? 0;
-    const s2Disp = cv('dispDurYearTotal') ?? 0;
-    const invstPrev = pv('appFundTotalInvest') ?? 0;
-    const invstCurr = cv('appFundTotalInvest') ?? 0;
-    const dInvst = Number((invstCurr - invstPrev).toFixed(2));
+    const s2Add = cv('addDurInitAllowTotal');
+    const s2Disp = cv('dispDurYearTotal');
+    const invstPrev = pv('appFundTotalInvest');
+    const invstCurr = cv('appFundTotalInvest');
+    const dInvst =
+      invstPrev !== null && invstCurr !== null
+        ? Number((invstCurr - invstPrev).toFixed(2))
+        : null;
 
     let ppeAdditionsCash: number | null = null;
     let ppeBasis: CashFlowLineItem['basis'] = 'Calculated';
@@ -737,12 +760,12 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         ppeAdditionsCash = 0;
         ppeBasis = 'Calculated';
         ppeNote = `Gross PPE unchanged (${formatUgx(grossFaCurr)})`;
-      } else if (s2Add > 0) {
+      } else if (s2Add !== null && s2Add > 0) {
         ppeAdditionsCash = Number((-s2Add).toFixed(2));
         ppeBasis = 'Estimated';
         ppeNote = `Sch. 2 additions (${formatUgx(s2Add)}); BS PPE change ${formatUgx(grossFaDelta)} — cash settlement unverified`;
         warnings.push('PPE additions unverified for cash settlement');
-      } else {
+      } else if (s2Add === 0 && s2Disp !== null) {
         ppeAdditionsCash = Number((-grossFaDelta).toFixed(2));
         ppeBasis = 'Estimated';
         ppeNote = `BS Gross PPE delta (${formatUgx(grossFaPrev)} → ${formatUgx(grossFaCurr)})`;
@@ -759,7 +782,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       assumptionNote: ppeNote || 'Gross PPE unavailable',
     });
 
-    if (s2Disp !== 0) {
+    if (s2Disp !== null && s2Disp !== 0) {
       lines.push({
         id: 'cf_inv_disp',
         section: 'Investing Activities',
@@ -770,7 +793,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       });
     }
 
-    if (dInvst !== 0) {
+    if (dInvst !== null && dInvst !== 0) {
       lines.push({
         id: 'cf_inv_invest',
         section: 'Investing Activities',
@@ -782,7 +805,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     }
 
     netInvestingCashFlow =
-      ppeAdditionsCash !== null
+      ppeAdditionsCash !== null && s2Disp !== null && dInvst !== null
         ? Number((ppeAdditionsCash + s2Disp - dInvst).toFixed(2))
         : null;
 
@@ -807,10 +830,13 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     const dLoan =
       loanPrev !== null && loanCurr !== null ? Number((loanCurr - loanPrev).toFixed(2)) : null;
 
-    const divProp = cv('prftLossPropsdDividend') ?? 0;
-    const divProvPrev = pv('appFundProvDividend') ?? 0;
-    const divProvCurr = cv('appFundProvDividend') ?? 0;
-    const divCashEst = Number((divProvPrev + divProp - divProvCurr).toFixed(2));
+    const divProp = cv('prftLossPropsdDividend');
+    const divProvPrev = pv('appFundProvDividend');
+    const divProvCurr = cv('appFundProvDividend');
+    const divCashEst =
+      divProp !== null && divProvPrev !== null && divProvCurr !== null
+        ? Number((divProvPrev + divProp - divProvCurr).toFixed(2))
+        : null;
 
     lines.push({
       id: 'cf_fin_sc',
@@ -832,13 +858,13 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       id: 'cf_fin_div',
       section: 'Financing Activities',
       label: 'Dividends Paid',
-      amount: divCashEst !== 0 ? Number((-divCashEst).toFixed(2)) : 0,
-      basis: divCashEst === 0 ? 'Calculated' : 'Estimated',
-      assumptionNote: 'Opening div. prov. + Proposed - Closing prov.',
+      amount: divCashEst !== null ? Number((-divCashEst).toFixed(2)) : null,
+      basis: divCashEst === null ? 'Not available' : divCashEst === 0 ? 'Calculated' : 'Estimated',
+      assumptionNote: 'Opening dividend provision + proposed dividend - closing dividend provision.',
     });
 
     netFinancingCashFlow =
-      dSc !== null && dLoan !== null
+      dSc !== null && dLoan !== null && divCashEst !== null
         ? Number((dSc + dLoan - divCashEst).toFixed(2))
         : null;
 
