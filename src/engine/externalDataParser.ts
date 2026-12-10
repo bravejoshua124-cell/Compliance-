@@ -251,6 +251,7 @@ function suggestMappingForHeaders(
 ): ColumnMappingConfig {
   const fyCol = findBestHeaderCol(headers, [
     /^financial\s*year$/i,
+    /^fiscal\s*year$/i,
     /\bfy\b/i,
     /year\s*of\s*income/i,
     /tax\s*period/i,
