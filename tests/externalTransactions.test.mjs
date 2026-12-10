@@ -139,7 +139,7 @@ test('WHT purchase CSV is classified as purchases and Amount Paid is not mapped 
   const csv = [
     'Supplier Identification Number,Supplier Name,Taxpayer Identification Number,Taxpayer Name,Tax Rate,Payment Date,Amount Paid,Tax Deducted,Tax Remitted,Fiscal Year,Return Number',
     '1000358204,BLOCK TECHNICAL SERVICES LTD,1000507394,ISINGIRO DISTRICT LOCAL GOVERNMENT,6,30/06/2025 00:00,46107016,2766420.96,2766420.96,2024-25,PSOL26025491880',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'wht-purchases.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
   assert.equal(inspected.suggestedSourceType, 'wht_purchases');
