@@ -777,18 +777,47 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       const totalRow = ret.wearAndTearClasses.find((c) => c.classKey === 'Total');
       const classRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
       const periodStart = ret.metadata.periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const periodStartTimestamp =
+        periodStart !== null
+          ? Date.UTC(Number(periodStart[3]), Number(periodStart[2]) - 1, Number(periodStart[1]))
+          : null;
       const threeClassRegimeApplies =
-        periodStart !== null &&
-        Date.UTC(Number(periodStart[3]), Number(periodStart[2]) - 1, Number(periodStart[1])) >=
-          Date.UTC(2021, 6, 1);
+        periodStartTimestamp !== null && periodStartTimestamp >= Date.UTC(2021, 6, 1);
+      const legacyFourClassRegimeApplies =
+        periodStartTimestamp !== null && periodStartTimestamp < Date.UTC(2021, 6, 1);
       // The 1 July 2021 amendment reduced the statutory pools from four classes
       // (40/35/30/20) to three (40/30/20). The retained URA HTML form still has
       // four class columns; in the amended layout the first three columns map
       // to the three statutory pools and the fourth is legacy / review-only.
+      // Never assume a regime when the return period is unavailable.
       const classRates: Partial<Record<'40' | '35' | '30' | '20', number>> =
         threeClassRegimeApplies
           ? { '40': 0.40, '35': 0.30, '30': 0.20 }
-          : { '40': 0.40, '35': 0.35, '30': 0.30, '20': 0.20 };
+          : legacyFourClassRegimeApplies
+          ? { '40': 0.40, '35': 0.35, '30': 0.30, '20': 0.20 }
+          : {};
+      const activeClassRows = threeClassRegimeApplies
+        ? classRows.filter((row) => row.classKey !== '20')
+        : classRows;
+      if (!threeClassRegimeApplies && !legacyFourClassRegimeApplies) {
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_regime_unknown_${ret.id}`,
+            canonicalKey: 'wt_regime_unknown',
+            category: 'Wear & Tear',
+            checkName: 'Depreciation Regime Cannot Be Determined',
+            returnId: ret.id,
+            financialYear: fy,
+            status: 'Requires manual review',
+            expectedFormula: 'Return period start date determines the applicable statutory depreciation classes',
+            leftLabel: 'Return Period Start',
+            leftValue: null,
+            rightLabel: 'Applicable regime',
+            rightValue: null,
+            details: 'The return period start date is missing or not in DD/MM/YYYY format; no depreciation rate regime has been assumed.',
+          })
+        );
+      }
       const metricFields = [
         { key: 'openingWdv', label: 'Opening WDV', pick: (r: (typeof classRows)[number]) => r.openingWdv },
         { key: 'additions', label: 'Additions', pick: (r: (typeof classRows)[number]) => r.additions },
@@ -799,9 +828,10 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       ];
 
       for (const metric of metricFields) {
-        const classValues = classRows.map((row) => getEffectiveFieldValue(metric.pick(row)));
+        const classValues = activeClassRows.map((row) => getEffectiveFieldValue(metric.pick(row)));
         const totalValue = totalRow ? getEffectiveFieldValue(metric.pick(totalRow)) : null;
-        const allClassesPresent = classRows.length === 4 && classValues.every((value) => value !== null);
+        const expectedClassCount = threeClassRegimeApplies ? 3 : 4;
+        const allClassesPresent = activeClassRows.length === expectedClassCount && classValues.every((value) => value !== null);
         const calculatedTotal = allClassesPresent
           ? Number((classValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
           : null;
@@ -815,7 +845,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
             id: `recon_wt_sum_${metric.key}_${ret.id}`,
             canonicalKey: `wt_sum_${metric.key}`,
             category: 'Wear & Tear',
-            checkName: `Schedule 2 Classes I–IV ${metric.label} Sum vs Total`,
+            checkName: `Schedule 2 ${threeClassRegimeApplies ? 'Classes I–III' : 'Classes I–IV'} ${metric.label} Sum vs Total`,
             returnId: ret.id,
             financialYear: fy,
             status:
@@ -824,16 +854,16 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
                 : difference <= 0.01
                 ? 'Passed'
                 : 'Failed',
-            expectedFormula: `Sum of Classes I–IV ${metric.label} = reported Total ${metric.label}`,
-            leftLabel: `Calculated Classes I–IV ${metric.label}`,
+            expectedFormula: `Sum of statutory class columns = reported Total ${metric.label}`,
+            leftLabel: `Calculated statutory class columns ${metric.label}`,
             leftValue: calculatedTotal,
             rightLabel: `Reported Total ${metric.label}`,
             rightValue: totalValue,
             details:
               difference === null
-                ? `Cannot reconcile: ${missingCount} class value(s) missing or total field unavailable; four class rows are required.`
+                ? `Cannot reconcile: ${missingCount} statutory class value(s) missing or total field unavailable; ${expectedClassCount} active class rows are required.`
                 : difference <= 0.01
-                ? `Classes I–IV ${metric.label} total: PASS`
+                ? `${threeClassRegimeApplies ? 'Classes I–III' : 'Classes I–IV'} ${metric.label} total: PASS`
                 : `${metric.label} total mismatch: UGX ${formatUgx(difference)}`,
           })
         );
