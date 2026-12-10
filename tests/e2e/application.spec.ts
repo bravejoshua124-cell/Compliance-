@@ -46,10 +46,12 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: /Statement of Cash Flows \(Indirect Method/i })).toBeVisible();
     await expect(page.getByText('Basis guide:')).toBeVisible();
     await expect(page.getByText('Assumptions & Notes')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/cash-flow-clean.png', fullPage: true });
 
     await page.getByRole('button', { name: 'Detailed Review View' }).click();
     await expect(page.getByText('Assumptions & Notes')).toBeVisible();
     await expect(page.getByText('Basis / Classification')).toBeVisible();
+    await page.screenshot({ path: 'test-results/cash-flow-detailed.png', fullPage: true });
   });
 
   test('keeps the navigation usable at a mobile viewport', async ({ page }) => {
