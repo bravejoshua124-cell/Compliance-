@@ -201,6 +201,9 @@ export interface RiskReviewState {
   reviewed: boolean;
   comment: string;
   actionTaken: string;
+  documentsRequested?: string;
+  taxpayerExplanation?: string;
+  officerConclusion?: string;
   reviewedAt?: string;
   officerName?: string;
 }
