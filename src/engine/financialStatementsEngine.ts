@@ -727,11 +727,11 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       section: 'Operating Activities',
       label: 'Net Cash Generated from / (Used in) Operating Activities',
       amount: netOperatingCashFlow,
-      basis: taxPaidCash === null ? 'Estimated' : 'Calculated',
+      basis: taxPaidCash === null ? 'Not available' : 'Calculated',
       assumptionNote:
         taxPaidCash === null
-          ? 'Excludes unconfirmed cash tax paid'
-          : 'Cash from operations less tax paid',
+          ? 'Net operating cash flow is incomplete because cash tax paid is unconfirmed'
+          : 'Cash from operations less reported tax paid',
       isSubtotal: true,
     });
 
