@@ -76,19 +76,19 @@ const NAV_ITEMS: Array<{
   label: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'dashboard', label: 'Taxpayer Overview', icon: LayoutDashboard },
   { id: 'upload', label: 'Upload Returns', icon: Upload },
-  { id: 'profile', label: 'Taxpayer Profile', icon: Building2 },
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { id: 'profile', label: 'Taxpayer Details', icon: Building2 },
   { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
   { id: 'profit-loss', label: 'Profit & Loss', icon: TrendingUp },
-  { id: 'cash-flows', label: 'Statement of Cash Flows', icon: Banknote },
+  { id: 'cash-flows', label: 'Cash Flow', icon: Banknote },
   { id: 'changes-equity', label: 'Changes in Equity', icon: Layers },
   { id: 'tax-computation', label: 'Tax Computation', icon: Calculator },
   { id: 'wear-tear', label: 'Wear & Tear', icon: Wrench },
-  { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
-  { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
-  { id: 'risk-analysis', label: 'Tax Risk Indicators', icon: AlertTriangle },
-  { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
+  { id: 'opening-closing', label: 'Opening & Closing', icon: ArrowLeftRight },
+  { id: 'reconciliation', label: 'Reconciliation', icon: CheckSquare },
+  { id: 'risk-analysis', label: 'Tax Risks', icon: AlertTriangle },
+  { id: 'export', label: 'Excel Export', icon: FileSpreadsheet },
 ];
 
 export default function App() {
@@ -201,7 +201,7 @@ export default function App() {
     setWorkspaces(nextWs);
     setActiveTaxpayerId(lastSelectedId);
     appendLogs(newLogs);
-    if (activeView === 'upload' && parsedList.length > 0) {
+    if (parsedList.length > 0) {
       setActiveView('dashboard');
     }
   };
@@ -328,64 +328,47 @@ export default function App() {
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeView)?.label || 'Taxpayer Overview';
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      {mobileMenuOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation menu"
-          onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
-          <div>
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
+          <div className="min-w-0">
             <div className="text-sm font-bold tracking-tight text-slate-900">
-              URA Tax Analysis
+              URA Return Examination & Tax Analysis
             </div>
             <div className="text-[11px] text-slate-500">
-              Financial Statements & Compliance
+              Single taxpayer workspace · Upload once · Analyse all returns
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
-            aria-label="Close navigation"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {workspaces.length > 0 && (
+              <label className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="hidden sm:inline">Taxpayer</span>
+                <select
+                  aria-label="Active taxpayer workspace"
+                  value={activeWorkspace?.id || ''}
+                  onChange={(e) => setActiveTaxpayerId(e.target.value)}
+                  className="max-w-[190px] rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900"
+                >
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {displayMode === 'detailed' ? `${w.name} (${w.tin})` : w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="hidden sm:flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[11px]" role="group" aria-label="Display mode">
+              <button type="button" onClick={() => setDisplayMode('clean')} className={`rounded px-2.5 py-1 font-medium ${displayMode === 'clean' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Clean</button>
+              <button type="button" onClick={() => setDisplayMode('detailed')} className={`rounded px-2.5 py-1 font-medium ${displayMode === 'detailed' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Detailed</button>
+            </div>
+            {activeWorkspace && sortedReturns.length > 0 && (
+              <button type="button" onClick={() => void handleExportWorkbook(exportOptions)} className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800">
+                <Download className="h-3.5 w-3.5" /> Export Excel
+              </button>
+            )}
+          </div>
         </div>
-
-        {/* Taxpayer Switcher */}
-        <div className="border-b border-slate-200 p-3">
-          <label className="block text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-            Active Taxpayer Workspace
-          </label>
-          {workspaces.length === 0 ? (
-            <div className="mt-1.5 text-xs text-slate-500">No taxpayer loaded yet</div>
-          ) : (
-            <select
-              value={activeWorkspace?.id || ''}
-              onChange={(e) => setActiveTaxpayerId(e.target.value)}
-              className="mt-1.5 w-full rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-            >
-              {workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {displayMode === 'detailed' ? `${w.name} (${w.tin})` : w.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
+        <nav aria-label="Return examination workspace sections" className="flex gap-1 overflow-x-auto border-t border-slate-100 px-3 py-2 lg:px-5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeView === item.id;
@@ -393,126 +376,21 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setActiveView(item.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setActiveView(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${isActive ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
               </button>
             );
           })}
         </nav>
-
-        <div className="border-t border-slate-200 px-3 py-3 text-[11px] text-slate-500">
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 lg:hidden">
-            View mode
-          </div>
-          <div className="mb-2 flex gap-1 lg:hidden" role="group" aria-label="Mobile display mode">
-            <button
-              type="button"
-              onClick={() => setDisplayMode('clean')}
-              className={`flex-1 rounded border px-2 py-1.5 text-[10px] font-medium ${displayMode === 'clean' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
-            >
-              Clean
-            </button>
-            <button
-              type="button"
-              onClick={() => setDisplayMode('detailed')}
-              className={`flex-1 rounded border px-2 py-1.5 text-[10px] font-medium ${displayMode === 'detailed' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
-            >
-              Detailed
-            </button>
-          </div>
-          <div>Local browser processing · UGX</div>
-        </div>
-      </aside>
-
-      {/* Main Content Viewport */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar Contract */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50 lg:hidden"
-              aria-label="Open navigation"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="truncate text-xs text-slate-500">
-              <span>URA Tax Analysis</span>
-              {activeWorkspace && (
-                <>
-                  <span className="mx-1.5 text-slate-300">/</span>
-                  <span className="font-medium text-slate-700">{activeWorkspace.name}</span>
-                </>
-              )}
-              <span className="mx-1.5 text-slate-300">/</span>
-              <span className="font-semibold text-slate-900">{activeNavLabel}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Clean vs Detailed Mode Switch */}
-            <div
-              className="hidden sm:flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[11px]"
-              role="group"
-              aria-label="Display mode"
-            >
-              <button
-                type="button"
-                onClick={() => setDisplayMode('clean')}
-                className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
-                  displayMode === 'clean'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Clean Report View
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('detailed')}
-                className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
-                  displayMode === 'detailed'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Detailed Review View
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveView('upload')}
-              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Upload Returns
-            </button>
-            {activeWorkspace && sortedReturns.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleExportWorkbook(exportOptions)}
-                className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export Excel
-              </button>
-            )}
-          </div>
-        </header>
-
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-6">
+      </header>
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-1.5 text-[11px] text-slate-500 lg:px-6">
+        {activeWorkspace ? <><span className="font-medium text-slate-700">{activeWorkspace.name}</span><span className="mx-2">·</span>{sortedReturns.length} return(s) loaded<span className="mx-2">·</span>{activeNavLabel}</> : <>No taxpayer loaded<span className="mx-2">·</span>Select Upload Returns to begin</>}
+      </div>
+      <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 lg:p-6">
           {activeView === 'dashboard' && (
             <HomeDashboardView
               workspace={activeWorkspace}
@@ -639,22 +517,8 @@ export default function App() {
               onExportWorkbook={handleExportWorkbook}
             />
           )}
-        </main>
-      </div>
-
-      <SourceTraceDrawer
-        isOpen={Boolean(inspected)}
-        onClose={() => setInspected(null)}
-        field={
-          inspected && activeWorkspace
-            ? activeWorkspace.returns
-                .find((r) => r.id === inspected.returnId)
-                ?.fields[inspected.field.key] ?? inspected.field
-            : null
-        }
-        financialYear={inspected?.financialYear || ''}
-        onApplyOverride={handleApplyFieldOverride}
-      />
+      </main>
     </div>
   );
+}
 }
