@@ -59,10 +59,11 @@ test.describe('URA analysis application', () => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect(page.getByRole('navigation')).toBeVisible();
+    await page.screenshot({ path: 'test-results/mobile-navigation-open.png', fullPage: true });
     const mobileDetailed = page.getByRole('button', { name: 'Detailed', exact: true });
     await mobileDetailed.click();
     await expect(mobileDetailed).toHaveClass(/bg-slate-900/);
-    await page.getByRole('button', { name: 'Close navigation menu' }).click();
+    await page.getByRole('button', { name: 'Close navigation menu' }).click({ position: { x: 350, y: 400 } });
     await expect(page.getByRole('navigation')).toBeHidden();
 
     await page.getByRole('button', { name: 'Open navigation' }).click();
