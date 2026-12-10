@@ -216,6 +216,11 @@ function findBestHeaderCol(headers: string[], patterns: RegExp[]): string {
 
 function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: string[]): ExternalSourceType {
   const combined = `${fileName} ${sheetName} ${headers.join(' ')}`.toLowerCase();
+  const hasWhtSource = /wht|withhold/i.test(fileName) ||
+    (/tax\\s*deducted/i.test(combined) && /tax\\s*rate/i.test(combined) && /supplier\\s*identification\\s*number/i.test(combined));
+  if (hasWhtSource) {
+    return /purchase|payables|supplier\\s*payments/i.test(fileName) ? 'wht_purchases' : 'wht_sales';
+  }
   if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
