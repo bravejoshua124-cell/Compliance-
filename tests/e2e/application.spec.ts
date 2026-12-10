@@ -98,4 +98,21 @@ test.describe('URA analysis application', () => {
     ).toBeVisible();
     await page.screenshot({ path: 'test-results/upload-mobile.png', fullPage: false });
   });
+  test('generates a consolidated examination working paper and invokes print', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.print = () => { (window as any).__printCalled = true; };
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \\(Ductus Pharmaceuticals\\)/ }).click();
+    await page.getByRole('button', { name: 'Examination Working Paper' }).click();
+    await expect(page.getByRole('heading', { name: 'Return Examination Working Paper' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '1. Examination overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '2. Findings and officer review' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '3. Reconciliation and validation exceptions' })).toBeVisible();
+    await expect(page.getByText(/Examination basis and limitation:/)).toBeVisible();
+    await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
+    expect(await page.evaluate(() => (window as any).__printCalled)).toBe(true);
+    await page.screenshot({ path: 'test-results/examination-working-paper.png', fullPage: true });
+  });
+
 });
