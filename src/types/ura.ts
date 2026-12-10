@@ -1,3 +1,4 @@
+import type { ExternalDataset } from './externalData';
 export type FieldStatus =
   | 'reported'
   | 'zero'
@@ -360,6 +361,7 @@ export interface TaxpayerWorkspace {
   returns: ParsedReturn[];
   riskReviews: Record<string, RiskReviewState>;
   continuityNotes?: Record<string, OpeningClosingNoteState>;
+  externalDatasets?: ExternalDataset[];
 }
 
 export type AppView =
@@ -375,4 +377,5 @@ export type AppView =
   | 'opening-closing'
   | 'risk-analysis'
   | 'reconciliation'
-  | 'export';
+  | 'export'
+  | 'third-party-data';
