@@ -890,10 +890,14 @@ export function parseUraHtmlString(
 
   // Schedule 2 Part 3: Wear & Tear Classes
   const wearPeriodStart = periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const wearPeriodStartTimestamp =
+    wearPeriodStart !== null
+      ? Date.UTC(Number(wearPeriodStart[3]), Number(wearPeriodStart[2]) - 1, Number(wearPeriodStart[1]))
+      : null;
   const threeClassWearRegime =
-    wearPeriodStart !== null &&
-    Date.UTC(Number(wearPeriodStart[3]), Number(wearPeriodStart[2]) - 1, Number(wearPeriodStart[1])) >=
-      Date.UTC(2021, 6, 1);
+    wearPeriodStartTimestamp !== null && wearPeriodStartTimestamp >= Date.UTC(2021, 6, 1);
+  const fourClassWearRegime =
+    wearPeriodStartTimestamp !== null && wearPeriodStartTimestamp < Date.UTC(2021, 6, 1);
   const classDefs: Array<{
     classKey: WearAndTearClassRow['classKey'];
     suffix: string;
@@ -906,26 +910,32 @@ export function parseUraHtmlString(
       suffix: '35',
       className: threeClassWearRegime
         ? 'Class II - Plant & Machinery used in Farming, Manufacturing & Mining'
-        : 'Class II - Automobiles, Smaller Goods Vehicles & Construction Equipment',
-      rateLabel: threeClassWearRegime ? '30%' : '35%',
+        : fourClassWearRegime
+        ? 'Class II - Automobiles, Smaller Goods Vehicles & Construction Equipment'
+        : 'Class II - Verify asset category and return period',
+      rateLabel: threeClassWearRegime ? '30%' : fourClassWearRegime ? '35%' : 'Verify period',
     },
     {
       classKey: '30',
       suffix: '30',
       className: threeClassWearRegime
         ? 'Class III - Other Depreciable Assets'
-        : 'Class III - Heavy Vehicles, Tractors, Trailers & Qualifying Plant',
-      rateLabel: threeClassWearRegime ? '20%' : '30%',
+        : fourClassWearRegime
+        ? 'Class III - Heavy Vehicles, Tractors, Trailers & Qualifying Plant'
+        : 'Class III - Verify asset category and return period',
+      rateLabel: threeClassWearRegime ? '20%' : fourClassWearRegime ? '30%' : 'Verify period',
     },
     {
       classKey: '20',
       suffix: '20',
       className: threeClassWearRegime
         ? 'Legacy Class IV Column - Classification Review'
-        : 'Class IV - Railroad, Ships, Aircraft & Other',
-      rateLabel: threeClassWearRegime ? 'Legacy / Review' : '20%',
+        : fourClassWearRegime
+        ? 'Class IV - Railroad, Ships, Aircraft & Other'
+        : 'Class IV - Verify whether this legacy column applies',
+      rateLabel: threeClassWearRegime ? 'Legacy / Review' : fourClassWearRegime ? '20%' : 'Verify period',
     },
-    { classKey: 'Total', suffix: 'Total', className: threeClassWearRegime ? 'Total Wear & Tear Schedule (Three Statutory Classes)' : 'Total Wear & Tear Schedule (Classes I–IV)', rateLabel: 'Total' },
+    { classKey: 'Total', suffix: 'Total', className: threeClassWearRegime ? 'Total Wear & Tear Schedule (Three Statutory Classes)' : fourClassWearRegime ? 'Total Wear & Tear Schedule (Classes I–IV)' : 'Total Wear & Tear Schedule (Verify Applicable Regime)', rateLabel: 'Total' },
   ];
 
   const wearAndTearClasses: WearAndTearClassRow[] = classDefs.map((cd) => ({
