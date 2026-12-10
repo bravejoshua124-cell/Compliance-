@@ -426,6 +426,136 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
+      // Reconcile the Schedule 1 component lines to their reported subtotals.
+      const additionKeys = [
+        'addDepreciation',
+        'entertainExpense',
+        'exmptIncmExpense',
+        'lossDepreciateAsset',
+        'balancingChrg',
+        'donation',
+        'provBadDebtCredited',
+        'addStrtUpCost',
+        'unRealForiegnExcLoss',
+        'insuranceExpense',
+        'miningExpense',
+        'aprTotalExpns',
+        'othrNonAllowDeduct',
+      ];
+      const deductionKeys = [
+        'exmptIncmLess',
+        'insuranceIncm',
+        'miningIncm',
+        'profitDepreciateAsset',
+        'capitalDeduct',
+        'researchExpense',
+        'unRealForiegnExcGain',
+        'provBadDebtsLess',
+        'totalWithHeldIncm',
+        'totalOthrAllowDed',
+      ];
+      const sumWhenComplete = (keys: string[]): number | null => {
+        const values = keys.map((key) => v(key));
+        return values.every((value) => value !== null)
+          ? Number((values as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+          : null;
+      };
+      const addScheduleSubtotalCheck = (
+        id: string,
+        canonicalKey: string,
+        checkName: string,
+        formula: string,
+        calculated: number | null,
+        reported: number | null,
+        calculatedLabel: string,
+        reportedLabel: string
+      ) => {
+        const difference =
+          calculated !== null && reported !== null ? Math.abs(calculated - reported) : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_${id}_${ret.id}`,
+            canonicalKey,
+            category: 'Tax Computation',
+            checkName,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              difference === null
+                ? 'Requires manual review'
+                : difference <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: formula,
+            leftLabel: calculatedLabel,
+            leftValue: calculated,
+            rightLabel: reportedLabel,
+            rightValue: reported,
+            details:
+              difference === null
+                ? 'One or more component values or the reported subtotal are unavailable; no zero assumptions applied.'
+                : difference <= 0.01
+                ? 'Schedule 1 subtotal: PASS'
+                : `Subtotal difference: UGX ${formatUgx(difference)}`,
+          })
+        );
+      };
+      addScheduleSubtotalCheck(
+        's1_additions_sum',
+        's1_additions_sum',
+        'Schedule 1 Non-Allowable Additions: Component Sum vs Total',
+        'Sum of Schedule 1 additions = Total Additions (totAmtAdded)',
+        sumWhenComplete(additionKeys),
+        totAdded,
+        'Calculated Sum of Additions',
+        'Reported Total Additions'
+      );
+      addScheduleSubtotalCheck(
+        's1_deductions_sum',
+        's1_deductions_sum',
+        'Schedule 1 Allowable Deductions: Component Sum vs Total',
+        'Sum of Schedule 1 deductions = Total Deductions (totDeduct)',
+        sumWhenComplete(deductionKeys),
+        totDed,
+        'Calculated Sum of Deductions',
+        'Reported Total Deductions'
+      );
+
+      // Bridge adjusted business income through capital gains/losses and prior-year losses.
+      const capitalGain = v('incmCapitalGain');
+      const capitalLossAmount = v('capitalLoss');
+      const businessBeforePriorLosses = v('chrgIncProfitBsns');
+      const calculatedBusinessBeforePriorLosses =
+        adjCap !== null && capitalGain !== null && capitalLossAmount !== null
+          ? Number((adjCap + capitalGain - capitalLossAmount).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        's1_before_losses',
+        's1_before_losses',
+        'Schedule 1 Business Income Before Prior-Year Losses',
+        'Adjusted Business Income + Capital Gains - Capital Losses = Business Income Before Prior-Year Losses',
+        calculatedBusinessBeforePriorLosses,
+        businessBeforePriorLosses,
+        'Calculated Business Income Before Prior-Year Losses',
+        'Reported Business Income Before Prior-Year Losses'
+      );
+      const priorYearLosses = v('lossPrvsYear');
+      const chargeableBusinessIncome = v('incmBsnsActvty');
+      const calculatedChargeableBusinessIncome =
+        businessBeforePriorLosses !== null && priorYearLosses !== null
+          ? Number((businessBeforePriorLosses - priorYearLosses).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        's1_chargeable_income',
+        's1_chargeable_income',
+        'Schedule 1 Chargeable Business Income After Prior-Year Losses',
+        'Business Income Before Prior-Year Losses - Assessed Losses Brought Forward = Chargeable Business Income',
+        calculatedChargeableBusinessIncome,
+        chargeableBusinessIncome,
+        'Calculated Chargeable Business Income',
+        'Reported Chargeable Business Income'
+      );
+
       // Schedule 1 Chargeable Income vs Section C Chargeable Income
       const chrgS1 = v('incmBsnsActvty');
       const chrgSecC = v('chrgIncmTaxAsetBusiness');
