@@ -55,6 +55,27 @@ test.describe('URA analysis application', () => {
     await page.screenshot({ path: 'test-results/cash-flow-detailed.png', fullPage: true });
   });
 
+
+  test('records structured officer examination findings against a risk indicator', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Findings & Officer Review' }).click();
+    await expect(page.getByText('Officer Findings Register:')).toBeVisible();
+
+    const addNote = page.getByRole('button', { name: 'Add Note / Action' }).first();
+    await expect(addNote).toBeVisible();
+    await addNote.click();
+    await page.getByPlaceholder('Record the checks performed and evidence examined.').fill('Compared declared purchases with the supporting schedules.');
+    await page.getByPlaceholder('List the schedules, invoices, contracts or explanations requested.').fill('Purchase ledger, supplier invoices and delivery notes.');
+    await page.getByPlaceholder("Summarise the taxpayer's response and any evidence provided.").fill('Taxpayer submitted selected invoices for verification.');
+    await page.getByPlaceholder('State whether the issue is resolved, remains open, or requires further verification.').fill('Further verification is required for unmatched supplier invoices.');
+    await page.getByPlaceholder('Record the action taken, referral or proposed follow-up.').fill('Issue a formal request for the outstanding documents.');
+    await page.getByRole('button', { name: 'Save Examination Note' }).click();
+
+    await expect(page.getByText(/Documents requested: Purchase ledger/).first()).toBeVisible();
+    await expect(page.getByText(/Officer conclusion: Further verification/).first()).toBeVisible();
+  });
+
   test('keeps the navigation usable at a mobile viewport', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
