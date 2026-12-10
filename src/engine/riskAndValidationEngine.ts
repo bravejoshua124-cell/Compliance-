@@ -776,12 +776,19 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       // Missing class inputs must never be silently treated as zero.
       const totalRow = ret.wearAndTearClasses.find((c) => c.classKey === 'Total');
       const classRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
-      const classRates: Record<'40' | '35' | '30' | '20', number> = {
-        '40': 0.40,
-        '35': 0.35,
-        '30': 0.30,
-        '20': 0.20,
-      };
+      const periodStart = ret.metadata.periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const threeClassRegimeApplies =
+        periodStart !== null &&
+        Date.UTC(Number(periodStart[3]), Number(periodStart[2]) - 1, Number(periodStart[1])) >=
+          Date.UTC(2021, 6, 1);
+      // The 1 July 2021 amendment reduced the statutory pools from four classes
+      // (40/35/30/20) to three (40/30/20). The retained URA HTML form still has
+      // four class columns; in the amended layout the first three columns map
+      // to the three statutory pools and the fourth is legacy / review-only.
+      const classRates: Partial<Record<'40' | '35' | '30' | '20', number>> =
+        threeClassRegimeApplies
+          ? { '40': 0.40, '35': 0.30, '30': 0.20 }
+          : { '40': 0.40, '35': 0.35, '30': 0.30, '20': 0.20 };
       const metricFields = [
         { key: 'openingWdv', label: 'Opening WDV', pick: (r: (typeof classRows)[number]) => r.openingWdv },
         { key: 'additions', label: 'Additions', pick: (r: (typeof classRows)[number]) => r.additions },
@@ -836,11 +843,83 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       // reported net amount and the prescribed class rate, without replacing
       // the taxpayer's reported allowance or closing WDV.
       for (const row of classRows) {
-        if (!(row.classKey in classRates)) continue;
-        const rate = classRates[row.classKey as keyof typeof classRates];
+        const openingWdv = getEffectiveFieldValue(row.openingWdv);
+        const additions = getEffectiveFieldValue(row.additions);
+        const disposals = getEffectiveFieldValue(row.disposals);
         const netAmount = getEffectiveFieldValue(row.netAmount);
         const reportedAllowance = getEffectiveFieldValue(row.wearAndTearAllowance);
         const reportedClosingWdv = getEffectiveFieldValue(row.closingWdv);
+        const rate = classRates[row.classKey as keyof typeof classRates];
+
+        if (threeClassRegimeApplies && row.classKey === '20') {
+          const legacyValues = [
+            openingWdv,
+            additions,
+            disposals,
+            netAmount,
+            reportedAllowance,
+            reportedClosingWdv,
+          ];
+          if (legacyValues.some((value) => value !== null && value !== 0)) {
+            checks.push(
+              makeReconCheck({
+                id: `recon_wt_legacy_class4_${ret.id}`,
+                canonicalKey: 'wt_legacy_class4',
+                category: 'Wear & Tear',
+                checkName: 'Legacy Class IV Column Requires Classification Review',
+                returnId: ret.id,
+                financialYear: fy,
+                status: 'Requires manual review',
+                expectedFormula: 'Post-1 July 2021 depreciation regime has three statutory classes',
+                leftLabel: 'Legacy Class IV values present',
+                leftValue: 1,
+                rightLabel: 'Current statutory class IV',
+                rightValue: null,
+                details: 'A non-zero amount appears in the fourth legacy column. Verify the applicable transitional treatment and classification before relying on the allowance.',
+              })
+            );
+          }
+          continue;
+        }
+
+        if (rate === undefined) continue;
+
+        const calculatedNetAmount =
+          openingWdv !== null && additions !== null && disposals !== null
+            ? Number((openingWdv + additions - disposals).toFixed(2))
+            : null;
+        const netAmountDiff =
+          calculatedNetAmount !== null && netAmount !== null
+            ? Math.abs(calculatedNetAmount - netAmount)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_net_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_net_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Net Depreciation Base Arithmetic`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              netAmountDiff === null
+                ? 'Requires manual review'
+                : netAmountDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Opening WDV + Additions - Disposals = Net Amount',
+            leftLabel: 'Calculated Net Amount',
+            leftValue: calculatedNetAmount,
+            rightLabel: 'Reported Net Amount',
+            rightValue: netAmount,
+            details:
+              netAmountDiff === null
+                ? 'Opening WDV, additions, disposals or net amount unavailable'
+                : netAmountDiff <= 0.01
+                ? 'Net depreciation base: PASS'
+                : `Net amount differs by UGX ${formatUgx(netAmountDiff)}`,
+          })
+        );
+
         const expectedAllowance =
           netAmount !== null ? Number((netAmount * rate).toFixed(2)) : null;
         const expectedClosing =
@@ -1017,7 +1096,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
                 : reRollDiff <= TOLERANCE
                 ? 'Requires manual review'
                 : 'Failed',
-            expectedFormula: 'Prior RE + Reported Proposed Dividends + PAT = Closing RE (verify appropriation basis)',
+            expectedFormula: 'Prior RE + PAT - Reported Proposed Dividends = Closing RE (verify appropriation basis)',
             leftLabel: 'Calculated Retained Earnings',
             leftValue: expectedRe,
             rightLabel: `Reported ${fy} Retained Earnings`,
