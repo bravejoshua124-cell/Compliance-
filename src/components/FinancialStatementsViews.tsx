@@ -82,10 +82,9 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
             Operating, Investing & Financing cash flows (UGX; outflows in brackets)
           </p>
           <p className="mt-2 max-w-4xl text-[11px] leading-relaxed text-slate-600">
-            Basis guide: Reported = extracted from the return; Calculated = arithmetic using reported inputs;
-            Estimated = an indicative proxy from tax schedules or balance-sheet movements, not verified cash received or paid.
-            This analytical reconstruction does not replace bank statements or a complete set of accounting records.
-            {showTechnicalNotes ? ' The final columns explain the basis and assumptions for each line.' : ' Switch to Detailed Review View to see line-by-line assumptions and classifications.'}
+            Reported = filed-return figure. Calculated = arithmetic from reported inputs. Estimated = an indicative proxy, not confirmed cash movement.
+            Verify estimates against bank, loan, asset-purchase and dividend records before relying on this statement.
+            {showTechnicalNotes ? ' Detailed mode shows the basis and supporting notes for each line.' : ' Detailed Review View shows line-by-line assumptions and classifications.'}
           </p>
         </div>
         <div className="text-xs text-slate-500">
