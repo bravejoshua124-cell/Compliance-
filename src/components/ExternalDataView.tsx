@@ -585,6 +585,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
                     {([
                       ['taxpayerTinCol', 'Taxpayer TIN Column'],
+                      ['taxpayerNameCol', 'Taxpayer / Supplier Name Column'],
                       ['counterpartyTinCol', 'Counterparty TIN Column'],
                       ['returnNumberCol', 'WHT Return Number Column'],
                       ['taxRateCol', 'Tax Rate Column'],
@@ -917,7 +918,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   {transactionReconciliation.rows.slice(0, 200).map((row) => (
                     <tr key={row.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
-                      <td className="px-3 py-2">{row.payment.taxpayerTin || 'TIN missing'}</td>
+                      <td className="px-3 py-2">{row.payment.taxpayerName || row.payment.taxpayerTin || 'TIN missing'}<span className="block text-[10px] text-slate-500">{row.payment.taxpayerTin}</span></td>
                       <td className="px-3 py-2">{row.payment.counterpartyName || row.payment.counterpartyTin || '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
