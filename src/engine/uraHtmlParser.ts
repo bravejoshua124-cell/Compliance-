@@ -1234,7 +1234,7 @@ export function parseSpreadsheetReturn(
 
   let spreadsheetSortDateIso = '1900-01-01';
   const fiscalYearMatch = detectedFy.match(/(20\d{2})\s*\/\s*(\d{2}|20\d{2})/);
-  const calendarYearMatch = detectedFy.match(/^FY?\s*(20\d{2})$/i);
+  const calendarYearMatch = detectedFy.match(/^(?:FY\s*)?(20\d{2})$/i);
   if (fiscalYearMatch) {
     const startYear = Number(fiscalYearMatch[1]);
     const suffix = fiscalYearMatch[2];
