@@ -889,6 +889,11 @@ export function parseUraHtmlString(
   );
 
   // Schedule 2 Part 3: Wear & Tear Classes
+  const wearPeriodStart = periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const threeClassWearRegime =
+    wearPeriodStart !== null &&
+    Date.UTC(Number(wearPeriodStart[3]), Number(wearPeriodStart[2]) - 1, Number(wearPeriodStart[1])) >=
+      Date.UTC(2021, 6, 1);
   const classDefs: Array<{
     classKey: WearAndTearClassRow['classKey'];
     suffix: string;
@@ -896,10 +901,31 @@ export function parseUraHtmlString(
     rateLabel: string;
   }> = [
     { classKey: '40', suffix: '40', className: 'Class I - Computers & Data Handling Equipment', rateLabel: '40%' },
-    { classKey: '35', suffix: '35', className: 'Class II - Automobiles, Plant & Machinery (Heavy)', rateLabel: '35%' },
-    { classKey: '30', suffix: '30', className: 'Class III - Office Furniture, Fixtures & General Plant', rateLabel: '30%' },
-    { classKey: '20', suffix: '20', className: 'Class IV - Railroad, Ships, Aircraft & Other', rateLabel: '20%' },
-    { classKey: 'Total', suffix: 'Total', className: 'Total Wear & Tear Schedule (Classes I–IV)', rateLabel: 'Total' },
+    {
+      classKey: '35',
+      suffix: '35',
+      className: threeClassWearRegime
+        ? 'Class II - Plant & Machinery used in Farming, Manufacturing & Mining'
+        : 'Class II - Automobiles, Smaller Goods Vehicles & Construction Equipment',
+      rateLabel: threeClassWearRegime ? '30%' : '35%',
+    },
+    {
+      classKey: '30',
+      suffix: '30',
+      className: threeClassWearRegime
+        ? 'Class III - Other Depreciable Assets'
+        : 'Class III - Heavy Vehicles, Tractors, Trailers & Qualifying Plant',
+      rateLabel: threeClassWearRegime ? '20%' : '30%',
+    },
+    {
+      classKey: '20',
+      suffix: '20',
+      className: threeClassWearRegime
+        ? 'Legacy Class IV Column - Classification Review'
+        : 'Class IV - Railroad, Ships, Aircraft & Other',
+      rateLabel: threeClassWearRegime ? 'Legacy / Review' : '20%',
+    },
+    { classKey: 'Total', suffix: 'Total', className: threeClassWearRegime ? 'Total Wear & Tear Schedule (Three Statutory Classes)' : 'Total Wear & Tear Schedule (Classes I–IV)', rateLabel: 'Total' },
   ];
 
   const wearAndTearClasses: WearAndTearClassRow[] = classDefs.map((cd) => ({
