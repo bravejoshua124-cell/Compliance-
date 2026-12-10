@@ -853,6 +853,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       results.push({
         id: `ext_${Date.now()}_wp_${Math.random().toString(36).slice(2, 6)}`,
@@ -868,6 +870,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
