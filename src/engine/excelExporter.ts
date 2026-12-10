@@ -355,7 +355,9 @@ function addComparativeStatementSheet(
           pctCell.alignment = { vertical: 'middle', horizontal: 'center' };
           pctCell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF64748B' } };
         } else {
-          const pctChange = Number(((absChange / prevVal) * 100).toFixed(2));
+          // Keep the percentage-change denominator consistent with comparativeEngine,
+          // including when the prior-year amount is negative (e.g. a loss/credit).
+          const pctChange = Number(((absChange / Math.abs(prevVal)) * 100).toFixed(2));
           pctCell.value = pctChange;
           pctCell.numFmt = PCT_SIGNED_FMT;
           pctCell.alignment = { vertical: 'middle', horizontal: 'right' };
