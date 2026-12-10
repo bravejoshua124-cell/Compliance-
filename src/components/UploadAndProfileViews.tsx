@@ -23,12 +23,14 @@ interface UploadReturnsViewProps {
   onReturnsParsed: (returns: ParsedReturn[]) => void;
   onLoadSampleReturns: () => Promise<void>;
   activeWorkspace: TaxpayerWorkspace | null;
+  onOpenExternalUpload?: () => void;
 }
 
 export const UploadReturnsView: React.FC<UploadReturnsViewProps> = ({
   onReturnsParsed,
   onLoadSampleReturns,
   activeWorkspace,
+  onOpenExternalUpload,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -195,6 +197,25 @@ export const UploadReturnsView: React.FC<UploadReturnsViewProps> = ({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {onOpenExternalUpload && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white px-5 py-4 text-xs">
+          <div>
+            <div className="font-semibold text-slate-900">
+              Need to verify Sales, Purchases, or Claimed Expenses against 3rd-Party Records?
+            </div>
+            <div className="mt-0.5 text-slate-600">
+              Upload VAT Return Sales & Purchases summaries, EFRIS Sales & Purchases, IFMIS Government Payments, and WHT third-party data.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenExternalUpload}
+            className="rounded border border-slate-300 bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+          >
+            Open VAT, EFRIS, IFMIS & WHT Upload →
+          </button>
         </div>
       )}
     </div>

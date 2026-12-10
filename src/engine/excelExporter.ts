@@ -26,6 +26,7 @@ import {
   buildReportValidationSummary,
 } from './financialStatementsEngine';
 import {
+  buildExternalVarianceAnalysis,
   buildPivotedReconciliationRows,
   getPeriodDurationDays,
   runReconciliationChecks,
@@ -386,12 +387,13 @@ export async function buildExcelWorkbookBuffer(
   const sortedReturns = sortReturnsChronologically(workspace.returns);
   const headerLine = buildCleanHeaderLine(workspace, sortedReturns, options);
 
+  const externalRecords = workspace.externalRecords || [];
   const bsRows = buildComparativeRows(sortedReturns, 'Balance Sheet', true);
   const plRows = buildComparativeRows(sortedReturns, 'Profit and Loss', true);
   const tcRows = buildComparativeRows(sortedReturns, 'Tax Computation', true);
   const oeRows = buildComparativeOtherExpenses(sortedReturns);
-  const reconChecks: ReconciliationCheck[] = runReconciliationChecks(sortedReturns);
-  const risks: RiskFlag[] = runRiskAnalysis(sortedReturns, reconChecks);
+  const reconChecks: ReconciliationCheck[] = runReconciliationChecks(sortedReturns, externalRecords);
+  const risks: RiskFlag[] = runRiskAnalysis(sortedReturns, reconChecks, externalRecords);
   const openingClosingChecks = buildOpeningClosingChecks(
     sortedReturns,
     workspace.continuityNotes || {}
@@ -405,6 +407,10 @@ export async function buildExcelWorkbookBuffer(
     cashFlows,
     equityChanges
   );
+  const externalVariances =
+    externalRecords.length > 0
+      ? buildExternalVarianceAnalysis(sortedReturns, externalRecords)
+      : [];
 
   // ==================== 1. Cover and Summary ====================
   {
@@ -543,10 +549,20 @@ export async function buildExcelWorkbookBuffer(
       [11, 'Tax Risk Indicators', 'Preliminary analytical risk signals', 'For officer verification'],
     ];
 
+    if (externalVariances.length > 0) {
+      sheetGuide.push([
+        12,
+        'External Variance Analysis',
+        'Sales & Claimed Expenses vs VAT, EFRIS, IFMIS & WHT',
+        'Includes variance UGX, % & status',
+      ]);
+    }
+
     if (options.includeTechnicalAuditTrail) {
+      const baseNum = externalVariances.length > 0 ? 13 : 12;
       sheetGuide.push(
-        [12, 'Taxpayer Metadata', 'Return metadata & correction log', 'Technical Audit Trail'],
-        [13, 'Source Field Mapping', 'HTML element IDs & raw inputs', 'Technical Audit Trail']
+        [baseNum, 'Taxpayer Metadata', 'Return metadata & correction log', 'Technical Audit Trail'],
+        [baseNum + 1, 'Source Field Mapping', 'HTML element IDs & raw inputs', 'Technical Audit Trail']
       );
     }
 
@@ -1526,6 +1542,70 @@ export async function buildExcelWorkbookBuffer(
         r.getCell(7).alignment = { horizontal: 'right', vertical: 'top' };
       } else {
         r.getCell(7).value = 'N/A';
+      }
+    }
+    finalizeSheet(ws, h.number, headers.length);
+  }
+
+  // ==================== OPTIONAL EXTERNAL VARIANCE ANALYSIS SHEET ====================
+  if (externalVariances.length > 0) {
+    const ws = wb.addWorksheet('External Variance Analysis');
+    const headers = [
+      'Financial Year',
+      'Verification Domain',
+      'External Source',
+      'Return Baseline',
+      'Return Amount (UGX)',
+      'External Total (UGX)',
+      'Variance (UGX)',
+      'Variance (%)',
+      'Status',
+      'Audit Finding',
+    ];
+    styleTitleBanner(
+      ws,
+      'Sales & Claimed Expenses vs VAT, EFRIS, IFMIS & WHT',
+      headerLine,
+      headers.length
+    );
+    const h = ws.addRow(headers);
+    styleHeaderRow(h);
+    [5, 6, 7, 8].forEach((cIdx) => {
+      h.getCell(cIdx).alignment = { vertical: 'middle', horizontal: 'right', wrapText: true };
+    });
+
+    for (const yr of externalVariances) {
+      for (const item of [...yr.salesRows, ...yr.expenseRows]) {
+        const r = ws.addRow([
+          yr.financialYear,
+          item.domain,
+          item.sourceLabel,
+          item.returnBaselineLabel,
+          item.returnAmount,
+          item.externalAmount,
+          item.varianceAmount,
+          item.variancePct,
+          item.status,
+          item.finding,
+        ]);
+        r.eachCell((c) => {
+          c.border = THIN_BORDER;
+          c.alignment = { vertical: 'top', wrapText: true };
+        });
+        r.getCell(1).font = { name: 'Calibri', size: 10, bold: true };
+        r.getCell(3).font = { name: 'Calibri', size: 10, bold: true };
+        setNumericOrStatusCell(r.getCell(5), item.returnAmount, 'N/A', false);
+        setNumericOrStatusCell(r.getCell(6), item.externalAmount, 'N/A', false);
+        setNumericOrStatusCell(r.getCell(7), item.varianceAmount, 'N/A', true);
+        if (item.variancePct !== null) {
+          r.getCell(8).value = item.variancePct;
+          r.getCell(8).numFmt = PCT_NUM_FMT;
+          r.getCell(8).alignment = { horizontal: 'right', vertical: 'top' };
+        } else {
+          r.getCell(8).value = 'N/A';
+          r.getCell(8).alignment = { horizontal: 'right', vertical: 'top' };
+        }
+        applyStatusStyle(r.getCell(9), item.status);
       }
     }
     finalizeSheet(ws, h.number, headers.length);

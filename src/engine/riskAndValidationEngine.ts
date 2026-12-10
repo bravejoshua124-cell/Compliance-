@@ -1,4 +1,10 @@
-import type { CashFlowStatement, ParsedReturn, ReconciliationCheck, RiskFlag } from '../types/ura';
+import type {
+  CashFlowStatement,
+  ExternalSummaryRecord,
+  ParsedReturn,
+  ReconciliationCheck,
+  RiskFlag,
+} from '../types/ura';
 import {
   calculateMovement,
   computeYearIndicators,
@@ -30,8 +36,544 @@ function makeReconCheck(params: Omit<ReconciliationCheck, 'difference'>): Reconc
   return { ...params, difference: diff };
 }
 
-export function runReconciliationChecks(sortedReturns: ParsedReturn[]): ReconciliationCheck[] {
+export interface ExternalFyAggregate {
+  financialYear: string;
+  vatSales: number | null;
+  vatPurchases: number | null;
+  vatTax: number | null;
+  efrisSales: number | null;
+  efrisPurchases: number | null;
+  efrisTax: number | null;
+  ifmisSales: number | null;
+  ifmisTax: number | null;
+  whtSales: number | null;
+  whtSalesTax: number | null;
+  whtPurchases: number | null;
+  whtPurchasesTax: number | null;
+}
+
+export function aggregateExternalByFy(
+  externalRecords: ExternalSummaryRecord[] = []
+): Record<string, ExternalFyAggregate> {
+  const map: Record<string, ExternalFyAggregate> = {};
+  const ensure = (fy: string): ExternalFyAggregate => {
+    if (!map[fy]) {
+      map[fy] = {
+        financialYear: fy,
+        vatSales: null,
+        vatPurchases: null,
+        vatTax: null,
+        efrisSales: null,
+        efrisPurchases: null,
+        efrisTax: null,
+        ifmisSales: null,
+        ifmisTax: null,
+        whtSales: null,
+        whtSalesTax: null,
+        whtPurchases: null,
+        whtPurchasesTax: null,
+      };
+    }
+    return map[fy];
+  };
+  const add = (cur: number | null, val: number | null): number | null => {
+    if (val === null || val === undefined || !Number.isFinite(val)) return cur;
+    return Number(((cur ?? 0) + val).toFixed(2));
+  };
+
+  for (const rec of externalRecords) {
+    const agg = ensure(rec.financialYear);
+    if (rec.sourceType === 'vat_return') {
+      agg.vatSales = add(agg.vatSales, rec.salesAmount);
+      agg.vatPurchases = add(agg.vatPurchases, rec.purchasesAmount);
+      agg.vatTax = add(agg.vatTax, rec.taxAmount);
+    } else if (rec.sourceType === 'efris_sales') {
+      agg.efrisSales = add(agg.efrisSales, rec.salesAmount);
+      agg.efrisTax = add(agg.efrisTax, rec.taxAmount);
+    } else if (rec.sourceType === 'efris_purchases') {
+      agg.efrisPurchases = add(agg.efrisPurchases, rec.purchasesAmount);
+    } else if (rec.sourceType === 'ifmis') {
+      agg.ifmisSales = add(agg.ifmisSales, rec.salesAmount);
+      agg.ifmisTax = add(agg.ifmisTax, rec.taxAmount);
+    } else if (rec.sourceType === 'wht_sales') {
+      agg.whtSales = add(agg.whtSales, rec.salesAmount);
+      agg.whtSalesTax = add(agg.whtSalesTax, rec.taxAmount);
+    } else if (rec.sourceType === 'wht_purchases') {
+      agg.whtPurchases = add(agg.whtPurchases, rec.purchasesAmount);
+      agg.whtPurchasesTax = add(agg.whtPurchasesTax, rec.taxAmount);
+    }
+  }
+  return map;
+}
+
+export interface ExternalVarianceRow {
+  id: string;
+  domain: 'Sales Verification' | 'Purchases & Expenses Verification';
+  sourceLabel: string;
+  returnBaselineLabel: string;
+  returnAmount: number | null;
+  externalAmount: number | null;
+  varianceAmount: number | null; // Return - External
+  variancePct: number | null;
+  status: StandardCheckStatus;
+  finding: string;
+}
+
+export interface ExternalYearVarianceSummary {
+  returnId: string;
+  financialYear: string;
+  plSales: number | null;
+  plPurchases: number | null;
+  plClaimedCashExpenses: number | null;
+  plTotalClaimedOutgoings: number | null;
+  salesRows: ExternalVarianceRow[];
+  expenseRows: ExternalVarianceRow[];
+  maxSalesShortfall: number | null;
+  maxUnsupportedPurchases: number | null;
+}
+
+export function buildExternalVarianceAnalysis(
+  sortedReturns: ParsedReturn[],
+  externalRecords: ExternalSummaryRecord[] = []
+): ExternalYearVarianceSummary[] {
+  const aggByFy = aggregateExternalByFy(externalRecords);
+
+  return sortedReturns.map((ret) => {
+    const fy = ret.metadata.financialYear;
+    const agg = aggByFy[fy];
+    const v = (k: string) => getEffectiveFieldValue(ret.fields[k]);
+
+    const plSales = v('prftLossCrdtTotSales');
+    const plPurchases = v('prftLossTotalPrchs');
+    const opExp = v('prftLossTotalOprtnlExp') ?? 0;
+    const othrExp = v('prftLossTotalOthrExpd') ?? 0;
+    const adminExp = v('prftLossTotalAdminExp') ?? 0;
+    const finExp = v('prftLossTotalFinclExp') ?? 0;
+    const adminDepr = v('prftLossDepreciation') ?? 0;
+    const staffComp = v('prftLossTotalCompenstn') ?? 0;
+    const hasPl = ret.sectionAvailability.profitAndLoss;
+
+    const plClaimedCashExpenses = hasPl
+      ? Number(Math.max(0, opExp + othrExp + adminExp + finExp - adminDepr).toFixed(2))
+      : null;
+    const plNonStaffExpenses = hasPl
+      ? Number(Math.max(0, (plClaimedCashExpenses ?? 0) - staffComp).toFixed(2))
+      : null;
+    const plTotalClaimedOutgoings =
+      plPurchases !== null && plNonStaffExpenses !== null
+        ? Number((plPurchases + plNonStaffExpenses).toFixed(2))
+        : plPurchases;
+
+    const pct = (diff: number | null, base: number | null): number | null => {
+      if (diff === null || base === null || Math.abs(base) < 1) return null;
+      return Number(((diff / base) * 100).toFixed(2));
+    };
+
+    const salesRows: ExternalVarianceRow[] = [];
+
+    // 1. VAT Sales vs P&L Sales
+    const vatSales = agg?.vatSales ?? null;
+    if (vatSales === null) {
+      salesRows.push({
+        id: 'ext_vat',
+        domain: 'Sales Verification',
+        sourceLabel: 'VAT Return Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No VAT Return Sales uploaded',
+      });
+    } else if (plSales === null) {
+      salesRows.push({
+        id: 'ext_vat',
+        domain: 'Sales Verification',
+        sourceLabel: 'VAT Return Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: null,
+        externalAmount: vatSales,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Sales missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plSales - vatSales).toFixed(2));
+      const vPct = pct(diff, plSales);
+      const absDiff = Math.abs(diff);
+      const materialUnder = diff < -1000 && (absDiff > 5_000_000 || (vPct !== null && Math.abs(vPct) > 5));
+      salesRows.push({
+        id: 'ext_vat',
+        domain: 'Sales Verification',
+        sourceLabel: 'VAT Return Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: vatSales,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: absDiff <= 1000 ? 'PASS' : materialUnder ? 'FAILED' : 'REVIEW',
+        finding:
+          absDiff <= 1000
+            ? 'P&L Sales match VAT Return Sales'
+            : diff < 0
+            ? `VAT Sales exceed P&L Sales by UGX ${formatUgx(absDiff)} (potential under-declaration)`
+            : `P&L Sales exceed VAT Sales by UGX ${formatUgx(absDiff)} (verify exempt / non-VAT revenue)`,
+      });
+    }
+
+    // 2. EFRIS Sales vs P&L Sales
+    const efrisSales = agg?.efrisSales ?? null;
+    if (efrisSales === null) {
+      salesRows.push({
+        id: 'ext_efris',
+        domain: 'Sales Verification',
+        sourceLabel: 'EFRIS Issued Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No EFRIS Sales uploaded',
+      });
+    } else if (plSales === null) {
+      salesRows.push({
+        id: 'ext_efris',
+        domain: 'Sales Verification',
+        sourceLabel: 'EFRIS Issued Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: null,
+        externalAmount: efrisSales,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Sales missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plSales - efrisSales).toFixed(2));
+      const vPct = pct(diff, plSales);
+      const absDiff = Math.abs(diff);
+      const materialUnder = diff < -1000 && (absDiff > 5_000_000 || (vPct !== null && Math.abs(vPct) > 5));
+      salesRows.push({
+        id: 'ext_efris',
+        domain: 'Sales Verification',
+        sourceLabel: 'EFRIS Issued Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: efrisSales,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: absDiff <= 1000 ? 'PASS' : materialUnder ? 'FAILED' : 'REVIEW',
+        finding:
+          absDiff <= 1000
+            ? 'P&L Sales reconcile to EFRIS invoices'
+            : diff < 0
+            ? `EFRIS Sales exceed P&L Sales by UGX ${formatUgx(absDiff)} (unreported fiscalised sales)`
+            : `P&L Sales exceed EFRIS by UGX ${formatUgx(absDiff)} (check non-EFRIS / timing differences)`,
+      });
+    }
+
+    // 3. IFMIS Government Payments vs P&L Sales (Floor Check)
+    const ifmisSales = agg?.ifmisSales ?? null;
+    if (ifmisSales === null) {
+      salesRows.push({
+        id: 'ext_ifmis',
+        domain: 'Sales Verification',
+        sourceLabel: 'IFMIS Govt Payments',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No IFMIS Government Payments uploaded',
+      });
+    } else if (plSales === null) {
+      salesRows.push({
+        id: 'ext_ifmis',
+        domain: 'Sales Verification',
+        sourceLabel: 'IFMIS Govt Payments',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: null,
+        externalAmount: ifmisSales,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Sales missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plSales - ifmisSales).toFixed(2));
+      const vPct = pct(diff, plSales);
+      const exceeded = ifmisSales > plSales + 1000;
+      const covPct = plSales > 0 ? ((ifmisSales / plSales) * 100).toFixed(1) : 'N/A';
+      salesRows.push({
+        id: 'ext_ifmis',
+        domain: 'Sales Verification',
+        sourceLabel: 'IFMIS Govt Payments',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: ifmisSales,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: exceeded ? 'FAILED' : 'PASS',
+        finding: exceeded
+          ? `IFMIS Govt Receipts exceed total P&L Sales by UGX ${formatUgx(ifmisSales - plSales)}`
+          : `P&L Sales cover IFMIS receipts (${covPct}% govt share; non-govt: UGX ${formatUgx(diff)})`,
+      });
+    }
+
+    // 4. WHT Third-Party Supplies vs P&L Sales (Floor Check)
+    const whtSales = agg?.whtSales ?? null;
+    if (whtSales === null) {
+      salesRows.push({
+        id: 'ext_wht_sales',
+        domain: 'Sales Verification',
+        sourceLabel: 'WHT 3rd-Party Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No WHT Third-Party Sales data uploaded',
+      });
+    } else if (plSales === null) {
+      salesRows.push({
+        id: 'ext_wht_sales',
+        domain: 'Sales Verification',
+        sourceLabel: 'WHT 3rd-Party Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: null,
+        externalAmount: whtSales,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Sales missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plSales - whtSales).toFixed(2));
+      const vPct = pct(diff, plSales);
+      const exceeded = whtSales > plSales + 1000;
+      const covPct = plSales > 0 ? ((whtSales / plSales) * 100).toFixed(1) : 'N/A';
+      salesRows.push({
+        id: 'ext_wht_sales',
+        domain: 'Sales Verification',
+        sourceLabel: 'WHT 3rd-Party Sales',
+        returnBaselineLabel: 'P&L Declared Sales',
+        returnAmount: plSales,
+        externalAmount: whtSales,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: exceeded ? 'FAILED' : 'PASS',
+        finding: exceeded
+          ? `WHT 3rd-Party Gross Supplies exceed P&L Sales by UGX ${formatUgx(whtSales - plSales)}`
+          : `P&L Sales cover WHT supplies (${covPct}% WHT share; non-WHT: UGX ${formatUgx(diff)})`,
+      });
+    }
+
+    // Purchases & Claimed Expenses Verification
+    const expenseRows: ExternalVarianceRow[] = [];
+
+    // 5. VAT Return Purchases vs P&L Purchases
+    const vatPurch = agg?.vatPurchases ?? null;
+    if (vatPurch === null) {
+      expenseRows.push({
+        id: 'ext_vat_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'VAT Return Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: plPurchases,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No VAT Return Purchases uploaded',
+      });
+    } else if (plPurchases === null) {
+      expenseRows.push({
+        id: 'ext_vat_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'VAT Return Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: null,
+        externalAmount: vatPurch,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Purchases missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plPurchases - vatPurch).toFixed(2));
+      const vPct = pct(diff, plPurchases);
+      const absDiff = Math.abs(diff);
+      const materialOver = diff > 1000 && (diff > 5_000_000 || (vPct !== null && vPct > 10));
+      expenseRows.push({
+        id: 'ext_vat_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'VAT Return Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: plPurchases,
+        externalAmount: vatPurch,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: absDiff <= 1000 ? 'PASS' : materialOver ? 'REVIEW' : 'REVIEW',
+        finding:
+          absDiff <= 1000
+            ? 'P&L Purchases match VAT Return Purchases'
+            : diff > 0
+            ? `P&L Purchases exceed VAT Purchases by UGX ${formatUgx(absDiff)} (verify exempt / non-VAT suppliers)`
+            : `VAT Purchases exceed P&L Purchases by UGX ${formatUgx(absDiff)} (check opex / capital input claims)`,
+      });
+    }
+
+    // 6. EFRIS Purchases vs P&L Purchases
+    const efrisPurch = agg?.efrisPurchases ?? null;
+    if (efrisPurch === null) {
+      expenseRows.push({
+        id: 'ext_efris_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'EFRIS Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: plPurchases,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No EFRIS Purchases uploaded',
+      });
+    } else if (plPurchases === null) {
+      expenseRows.push({
+        id: 'ext_efris_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'EFRIS Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: null,
+        externalAmount: efrisPurch,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Purchases missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plPurchases - efrisPurch).toFixed(2));
+      const vPct = pct(diff, plPurchases);
+      const absDiff = Math.abs(diff);
+      const materialUnsupported = diff > 1000 && (diff > 5_000_000 || (vPct !== null && vPct > 10));
+      expenseRows.push({
+        id: 'ext_efris_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'EFRIS Purchases',
+        returnBaselineLabel: 'P&L Total Purchases',
+        returnAmount: plPurchases,
+        externalAmount: efrisPurch,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: absDiff <= 1000 ? 'PASS' : materialUnsupported ? 'FAILED' : 'REVIEW',
+        finding:
+          absDiff <= 1000
+            ? 'P&L Purchases reconcile to EFRIS supplier invoices'
+            : diff > 0
+            ? `P&L Purchases exceed EFRIS Purchases by UGX ${formatUgx(absDiff)} (unsupported / non-EFRIS claim risk)`
+            : `EFRIS Purchases exceed P&L Purchases by UGX ${formatUgx(absDiff)} (check opex / capex inclusion)`,
+      });
+    }
+
+    // 7. WHT Purchases vs P&L Total Claimed Purchases & Non-Staff Expenses
+    const whtPurch = agg?.whtPurchases ?? null;
+    if (whtPurch === null) {
+      expenseRows.push({
+        id: 'ext_wht_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'WHT Purchases',
+        returnBaselineLabel: 'P&L Purchases + Non-Staff Exp.',
+        returnAmount: plTotalClaimedOutgoings,
+        externalAmount: null,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'No WHT Purchases data uploaded',
+      });
+    } else if (plTotalClaimedOutgoings === null) {
+      expenseRows.push({
+        id: 'ext_wht_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'WHT Purchases',
+        returnBaselineLabel: 'P&L Purchases + Non-Staff Exp.',
+        returnAmount: null,
+        externalAmount: whtPurch,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'P&L Purchases/Expenses missing in Income Tax Return',
+      });
+    } else {
+      const diff = Number((plTotalClaimedOutgoings - whtPurch).toFixed(2));
+      const vPct = pct(diff, plTotalClaimedOutgoings);
+      const exceeded = whtPurch > plTotalClaimedOutgoings + 1000;
+      const covPct =
+        plTotalClaimedOutgoings > 0
+          ? ((whtPurch / plTotalClaimedOutgoings) * 100).toFixed(1)
+          : 'N/A';
+      expenseRows.push({
+        id: 'ext_wht_purch',
+        domain: 'Purchases & Expenses Verification',
+        sourceLabel: 'WHT Purchases',
+        returnBaselineLabel: 'P&L Purchases + Non-Staff Exp.',
+        returnAmount: plTotalClaimedOutgoings,
+        externalAmount: whtPurch,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: exceeded ? 'REVIEW' : 'PASS',
+        finding: exceeded
+          ? `WHT Purchases exceed P&L Purchases + Non-Staff Expenses by UGX ${formatUgx(whtPurch - plTotalClaimedOutgoings)}`
+          : `WHT Purchases covered (${covPct}% of P&L Purchases + Non-Staff Expenses; remaining: UGX ${formatUgx(diff)})`,
+      });
+    }
+
+    // Compute headline shortfall / unsupported metrics for this FY
+    const externalSalesCandidates = [vatSales, efrisSales, ifmisSales, whtSales].filter(
+      (x): x is number => x !== null
+    );
+    const maxExternalSales =
+      externalSalesCandidates.length > 0 ? Math.max(...externalSalesCandidates) : null;
+    const maxSalesShortfall =
+      plSales !== null && maxExternalSales !== null && maxExternalSales > plSales + 1000
+        ? Number((maxExternalSales - plSales).toFixed(2))
+        : null;
+
+    const externalPurchCandidates = [vatPurch, efrisPurch].filter(
+      (x): x is number => x !== null
+    );
+    const maxExternalPurch =
+      externalPurchCandidates.length > 0 ? Math.max(...externalPurchCandidates) : null;
+    const maxUnsupportedPurchases =
+      plPurchases !== null && maxExternalPurch !== null && plPurchases > maxExternalPurch + 1000
+        ? Number((plPurchases - maxExternalPurch).toFixed(2))
+        : null;
+
+    return {
+      returnId: ret.id,
+      financialYear: fy,
+      plSales,
+      plPurchases,
+      plClaimedCashExpenses,
+      plTotalClaimedOutgoings,
+      salesRows,
+      expenseRows,
+      maxSalesShortfall,
+      maxUnsupportedPurchases,
+    };
+  });
+}
+
+export function runReconciliationChecks(
+  sortedReturns: ParsedReturn[],
+  externalRecords: ExternalSummaryRecord[] = []
+): ReconciliationCheck[] {
   const checks: ReconciliationCheck[] = [];
+  const externalVariances = buildExternalVarianceAnalysis(sortedReturns, externalRecords);
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const ret = sortedReturns[i];
@@ -1175,6 +1717,53 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         );
       }
     }
+    // 11. External Declaration & 3rd-Party Cross-Checks (VAT, EFRIS, IFMIS, WHT)
+    const extYear = externalVariances.find((e) => e.returnId === ret.id);
+    if (extYear) {
+      const formulaByKey: Record<string, string> = {
+        ext_vat: 'P&L Sales = VAT Return Sales',
+        ext_efris: 'P&L Sales = EFRIS Issued Sales',
+        ext_ifmis: 'P&L Sales >= IFMIS Govt Receipts',
+        ext_wht_sales: 'P&L Sales >= WHT 3rd-Party Supplies',
+        ext_vat_purch: 'P&L Purchases = VAT Return Purchases',
+        ext_efris_purch: 'P&L Purchases = EFRIS Purchases',
+        ext_wht_purch: 'P&L Outgoings >= WHT Purchases',
+      };
+      const checkNameByKey: Record<string, string> = {
+        ext_vat: 'Sales vs VAT Declarations',
+        ext_efris: 'Sales vs EFRIS Declarations',
+        ext_ifmis: 'Sales vs IFMIS Government Payments',
+        ext_wht_sales: 'Sales vs WHT Third-Party Supplies',
+        ext_vat_purch: 'Purchases vs VAT Declarations',
+        ext_efris_purch: 'Purchases vs EFRIS Purchases',
+        ext_wht_purch: 'Claimed Purchases/Expenses vs WHT Purchases',
+      };
+      for (const item of [...extYear.salesRows, ...extYear.expenseRows]) {
+        if (item.externalAmount === null) continue;
+        checks.push(
+          makeReconCheck({
+            id: `recon_${item.id}_${ret.id}`,
+            canonicalKey: item.id,
+            category: 'External Declarations',
+            checkName: checkNameByKey[item.id] || item.sourceLabel,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              item.status === 'PASS'
+                ? 'Passed'
+                : item.status === 'FAILED'
+                ? 'Failed'
+                : 'Requires manual review',
+            expectedFormula: formulaByKey[item.id] || `${item.returnBaselineLabel} vs ${item.sourceLabel}`,
+            leftLabel: item.returnBaselineLabel,
+            leftValue: item.returnAmount,
+            rightLabel: item.sourceLabel,
+            rightValue: item.externalAmount,
+            details: item.finding,
+          })
+        );
+      }
+    }
   }
 
   return checks;
@@ -1220,6 +1809,11 @@ const RECON_ROW_ORDER: string[] = [
   's1_missing',
   'ext_vat',
   'ext_efris',
+  'ext_ifmis',
+  'ext_wht_sales',
+  'ext_vat_purch',
+  'ext_efris_purch',
+  'ext_wht_purch',
   'ext_paye',
   'blanks',
   'dup_fy',
@@ -1354,39 +1948,87 @@ export function buildPivotedReconciliationRows(
     }
   }
 
-  // 3. External Declaration Cross-Checks (Sales vs VAT, Sales vs EFRIS, Employment vs PAYE)
-  const externalSpecs: Array<{ key: string; name: string; formula: string; missingLabel: string }> = [
+  // 3. External Declaration Cross-Checks (Sales & Purchases vs VAT, EFRIS, IFMIS, WHT, PAYE)
+  const externalSpecs: Array<{
+    key: string;
+    name: string;
+    formula: string;
+    missingLabel: string;
+    alwaysShow: boolean;
+  }> = [
     {
       key: 'ext_vat',
       name: 'Sales vs VAT Declarations',
-      formula: 'P&L Sales = Annualized VAT Turnover',
+      formula: 'P&L Sales = VAT Return Sales',
       missingLabel: 'INSUFFICIENT DATA (No VAT return)',
+      alwaysShow: true,
     },
     {
       key: 'ext_efris',
       name: 'Sales vs EFRIS Declarations',
       formula: 'P&L Sales = EFRIS Issued Sales',
       missingLabel: 'INSUFFICIENT DATA (No EFRIS data)',
+      alwaysShow: true,
+    },
+    {
+      key: 'ext_ifmis',
+      name: 'Sales vs IFMIS Government Payments',
+      formula: 'P&L Sales >= IFMIS Govt Receipts',
+      missingLabel: 'INSUFFICIENT DATA (No IFMIS data)',
+      alwaysShow: true,
+    },
+    {
+      key: 'ext_wht_sales',
+      name: 'Sales vs WHT Third-Party Supplies',
+      formula: 'P&L Sales >= WHT 3rd-Party Supplies',
+      missingLabel: 'INSUFFICIENT DATA (No WHT sales)',
+      alwaysShow: true,
+    },
+    {
+      key: 'ext_vat_purch',
+      name: 'Purchases vs VAT Declarations',
+      formula: 'P&L Purchases = VAT Return Purchases',
+      missingLabel: 'INSUFFICIENT DATA (No VAT purchases)',
+      alwaysShow: true,
+    },
+    {
+      key: 'ext_efris_purch',
+      name: 'Purchases vs EFRIS Purchases',
+      formula: 'P&L Purchases = EFRIS Purchases',
+      missingLabel: 'INSUFFICIENT DATA (No EFRIS purchases)',
+      alwaysShow: true,
+    },
+    {
+      key: 'ext_wht_purch',
+      name: 'Claimed Purchases/Expenses vs WHT Purchases',
+      formula: 'P&L Outgoings >= WHT Purchases',
+      missingLabel: 'INSUFFICIENT DATA (No WHT purchases)',
+      alwaysShow: true,
     },
     {
       key: 'ext_paye',
       name: 'Employment Costs vs PAYE Declarations',
       formula: 'P&L Staff Costs = PAYE Gross Emoluments',
       missingLabel: 'INSUFFICIENT DATA (No PAYE return)',
+      alwaysShow: true,
     },
   ];
 
   for (const ext of externalSpecs) {
+    const existingRow = rowMap.get(ext.key);
+    if (!existingRow && !ext.alwaysShow) continue;
     const row = ensureRow(ext.key, 'External Declarations', ext.name, ext.formula);
     for (const ret of sortedReturns) {
-      row.cellsByReturnId[ret.id] = {
-        returnId: ret.id,
-        financialYear: ret.metadata.financialYear,
-        status: 'INSUFFICIENT DATA',
-        difference: null,
-        displayText: ext.missingLabel,
-        note: 'External schedule not uploaded',
-      };
+      if (!row.cellsByReturnId[ret.id]) {
+        row.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: ret.metadata.financialYear,
+          status: 'INSUFFICIENT DATA',
+          difference: null,
+          displayText: ext.missingLabel,
+          note: 'External schedule not uploaded',
+        };
+      }
     }
   }
 
@@ -1420,7 +2062,8 @@ export function buildPivotedReconciliationRows(
 
 export function runRiskAnalysis(
   sortedReturns: ParsedReturn[],
-  reconChecks: ReconciliationCheck[]
+  reconChecks: ReconciliationCheck[],
+  externalRecords: ExternalSummaryRecord[] = []
 ): RiskFlag[] {
   const risks: RiskFlag[] = [];
   if (sortedReturns.length === 0) return risks;
@@ -1847,8 +2490,38 @@ export function runRiskAnalysis(
       percentMovement: null,
       reason: fr.details,
       supportingFigures: `${fr.leftLabel}: ${formatUgx(fr.leftValue)} vs ${fr.rightLabel}: ${formatUgx(fr.rightValue)}`,
-      suggestedVerification: 'Reconcile against audited financial statements',
+      suggestedVerification:
+        fr.category === 'External Declarations'
+          ? 'Reconcile P&L declarations against VAT, EFRIS, IFMIS, and WHT schedules'
+          : 'Reconcile against audited financial statements',
     });
+  }
+
+  // Surface REVIEW-level external variances (e.g., VAT Purchases gap, minor Sales differences)
+  if (externalRecords.length > 0) {
+    const extAnalysis = buildExternalVarianceAnalysis(sortedReturns, externalRecords);
+    for (const yr of extAnalysis) {
+      for (const item of [...yr.salesRows, ...yr.expenseRows]) {
+        if (item.status === 'REVIEW' && item.varianceAmount !== null) {
+          risks.push({
+            id: `risk_ext_review_${item.id}_${yr.returnId}`,
+            severity: 'Medium',
+            category: 'External Variance',
+            title: `${item.sourceLabel} vs ${item.returnBaselineLabel} Variance`,
+            item: item.sourceLabel,
+            yearsCompared: yr.financialYear,
+            amountMovement: item.varianceAmount,
+            percentMovement: item.variancePct,
+            reason: item.finding,
+            supportingFigures: `${item.returnBaselineLabel}: ${formatUgx(item.returnAmount)} | ${item.sourceLabel}: ${formatUgx(item.externalAmount)}`,
+            suggestedVerification:
+              item.domain === 'Sales Verification'
+                ? 'Verify exempt/zero-rated supplies, credit notes, and timing cut-offs'
+                : 'Verify supplier invoices, EFRIS receipts, and non-VATable expense claims',
+          });
+        }
+      }
+    }
   }
 
   // Sort High -> Medium -> Low -> Info

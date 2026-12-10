@@ -296,7 +296,8 @@ export const ReconciliationView: React.FC<{
   sortedReturns?: ParsedReturn[];
   cashFlows?: CashFlowStatement[];
   displayMode?: DisplayMode;
-}> = ({ checks, sortedReturns = [], cashFlows = [], displayMode = 'clean' }) => {
+  onOpenExternalUpload?: () => void;
+}> = ({ checks, sortedReturns = [], cashFlows = [], displayMode = 'clean', onOpenExternalUpload }) => {
   const [statusFilter, setStatusFilter] = useState<'All' | StandardCheckStatus>('All');
 
   const pivotedRows = useMemo(
@@ -413,9 +414,20 @@ export const ReconciliationView: React.FC<{
             </button>
           ))}
         </div>
-        <span className="text-slate-500">
-          Reported figures are never altered automatically to force reconciliation.
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-slate-500">
+            Reported figures are never altered automatically to force reconciliation.
+          </span>
+          {onOpenExternalUpload && (
+            <button
+              type="button"
+              onClick={onOpenExternalUpload}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            >
+              Upload VAT / EFRIS / IFMIS / WHT →
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="overflow-x-auto border border-slate-200 bg-white">

@@ -351,6 +351,39 @@ export interface AuditLogEntry {
   details?: string;
 }
 
+export type ExternalSourceType =
+  | 'vat_return'
+  | 'efris_sales'
+  | 'efris_purchases'
+  | 'ifmis'
+  | 'wht_sales'
+  | 'wht_purchases';
+
+export interface ExternalDataSampleRow {
+  period?: string;
+  counterparty?: string;
+  reference?: string;
+  salesAmount?: number | null;
+  purchasesAmount?: number | null;
+  taxAmount?: number | null;
+}
+
+export interface ExternalSummaryRecord {
+  id: string;
+  sourceType: ExternalSourceType;
+  financialYear: string;
+  fileName: string;
+  uploadedAt: string;
+  entryMode: 'file_upload' | 'manual_entry';
+  salesAmount: number | null;
+  purchasesAmount: number | null;
+  taxAmount: number | null;
+  recordCount: number;
+  periodCoverage: string;
+  notes?: string;
+  sampleRows?: ExternalDataSampleRow[];
+}
+
 export interface TaxpayerWorkspace {
   id: string;
   tin: string;
@@ -360,11 +393,13 @@ export interface TaxpayerWorkspace {
   returns: ParsedReturn[];
   riskReviews: Record<string, RiskReviewState>;
   continuityNotes?: Record<string, OpeningClosingNoteState>;
+  externalRecords?: ExternalSummaryRecord[];
 }
 
 export type AppView =
   | 'dashboard'
   | 'upload'
+  | 'external-data'
   | 'profile'
   | 'balance-sheet'
   | 'profit-loss'

@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   CheckSquare,
   FileSpreadsheet,
+  FileCheck2,
   Menu,
   X,
   Download,
@@ -22,6 +23,7 @@ import type {
   AuditLogEntry,
   DisplayMode,
   ExcelExportOptions,
+  ExternalSummaryRecord,
   ExtractedField,
   OpeningClosingNoteState,
   ParsedReturn,
@@ -42,6 +44,7 @@ import {
   applyFieldManualOverride,
   applyMetadataOverride,
   createAuditEntry,
+  deleteExternalRecordFromWorkspace,
   loadActiveTaxpayerId,
   loadAuditLog,
   loadSampleUraReturns,
@@ -51,6 +54,7 @@ import {
   saveWorkspaces,
   updateContinuityNoteState,
   updateRiskReviewState,
+  upsertExternalRecordsIntoWorkspace,
   upsertReturnIntoWorkspaces,
 } from './engine/storage';
 import { HomeDashboardView, ExportExcelView } from './components/DashboardAndExportViews';
@@ -69,6 +73,7 @@ import {
   TaxpayerProfileView,
   UploadReturnsView,
 } from './components/UploadAndProfileViews';
+import { ExternalDataView } from './components/ExternalDataView';
 import { SourceTraceDrawer } from './components/SourceTraceDrawer';
 
 const NAV_ITEMS: Array<{
@@ -78,6 +83,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', label: 'Taxpayer Overview', icon: LayoutDashboard },
   { id: 'upload', label: 'Upload Returns', icon: Upload },
+  { id: 'external-data', label: 'VAT, EFRIS, IFMIS & WHT', icon: FileCheck2 },
   { id: 'profile', label: 'Taxpayer Profile', icon: Building2 },
   { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
   { id: 'profit-loss', label: 'Profit & Loss', icon: TrendingUp },
@@ -137,14 +143,19 @@ export default function App() {
     [activeWorkspace]
   );
 
+  const externalRecords = useMemo(
+    () => activeWorkspace?.externalRecords || [],
+    [activeWorkspace?.externalRecords]
+  );
+
   const reconChecks = useMemo(
-    () => runReconciliationChecks(sortedReturns),
-    [sortedReturns]
+    () => runReconciliationChecks(sortedReturns, externalRecords),
+    [sortedReturns, externalRecords]
   );
 
   const risks = useMemo(
-    () => runRiskAnalysis(sortedReturns, reconChecks),
-    [sortedReturns, reconChecks]
+    () => runRiskAnalysis(sortedReturns, reconChecks, externalRecords),
+    [sortedReturns, reconChecks, externalRecords]
   );
 
   const openingClosingChecks = useMemo(
@@ -310,6 +321,43 @@ export default function App() {
         `Recorded opening/closing continuity note (${note.explanationAdjustment || note.reviewComments}).`
       ),
     ]);
+  };
+
+  const handleAddExternalRecords = (records: ExternalSummaryRecord[]) => {
+    if (!activeWorkspace || records.length === 0) return;
+    setWorkspaces((prev) =>
+      upsertExternalRecordsIntoWorkspace(prev, activeWorkspace.id, records)
+    );
+    appendLogs(
+      records.map((r) =>
+        createAuditEntry(
+          'upload',
+          activeWorkspace.tin,
+          activeWorkspace.name,
+          `Added external ${r.sourceType} summary for FY ${r.financialYear} (${r.fileName}).`,
+          { financialYear: r.financialYear }
+        )
+      )
+    );
+  };
+
+  const handleDeleteExternalRecord = (recordId: string) => {
+    if (!activeWorkspace) return;
+    const target = (activeWorkspace.externalRecords || []).find((r) => r.id === recordId);
+    setWorkspaces((prev) =>
+      deleteExternalRecordFromWorkspace(prev, activeWorkspace.id, recordId)
+    );
+    if (target) {
+      appendLogs([
+        createAuditEntry(
+          'delete',
+          activeWorkspace.tin,
+          activeWorkspace.name,
+          `Removed external ${target.sourceType} record for FY ${target.financialYear}.`,
+          { financialYear: target.financialYear }
+        ),
+      ]);
+    }
   };
 
   const handleExportWorkbook = async (opts: ExcelExportOptions = exportOptions) => {
@@ -531,6 +579,17 @@ export default function App() {
               onReturnsParsed={handleReturnsParsed}
               onLoadSampleReturns={handleLoadSampleReturns}
               activeWorkspace={activeWorkspace}
+              onOpenExternalUpload={() => setActiveView('external-data')}
+            />
+          )}
+
+          {activeView === 'external-data' && (
+            <ExternalDataView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              externalRecords={externalRecords}
+              onAddExternalRecords={handleAddExternalRecords}
+              onDeleteExternalRecord={handleDeleteExternalRecord}
             />
           )}
 
@@ -626,6 +685,7 @@ export default function App() {
               sortedReturns={sortedReturns}
               cashFlows={cashFlowStatements}
               displayMode={displayMode}
+              onOpenExternalUpload={() => setActiveView('external-data')}
             />
           )}
 

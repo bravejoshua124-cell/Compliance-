@@ -1,0 +1,866 @@
+import * as XLSX from 'xlsx';
+import type {
+  ExternalDataSampleRow,
+  ExternalSourceType,
+  ExternalSummaryRecord,
+  ParsedReturn,
+} from '../types/ura';
+import { deriveFinancialYearFromDates, parseNumericValue } from './uraHtmlParser';
+
+export interface ExternalSourceMeta {
+  type: ExternalSourceType;
+  label: string;
+  shortLabel: string;
+  description: string;
+  tracksSales: boolean;
+  tracksPurchases: boolean;
+}
+
+export const EXTERNAL_SOURCE_CATALOG: Record<ExternalSourceType, ExternalSourceMeta> = {
+  vat_return: {
+    type: 'vat_return',
+    label: 'VAT Return Summary (Sales & Purchases)',
+    shortLabel: 'VAT Return',
+    description: 'Monthly or annual VAT return totals for taxable/zero-rated/exempt sales and input purchases.',
+    tracksSales: true,
+    tracksPurchases: true,
+  },
+  efris_sales: {
+    type: 'efris_sales',
+    label: 'EFRIS Sales (Fiscalised Invoices)',
+    shortLabel: 'EFRIS Sales',
+    description: 'Issued EFRIS e-Invoices and credit notes used to verify declared P&L sales turnover.',
+    tracksSales: true,
+    tracksPurchases: false,
+  },
+  efris_purchases: {
+    type: 'efris_purchases',
+    label: 'EFRIS Purchases (Incoming e-Invoices)',
+    shortLabel: 'EFRIS Purchases',
+    description: 'Incoming EFRIS supplier invoices used to substantiate P&L purchases and claimed expenses.',
+    tracksSales: false,
+    tracksPurchases: true,
+  },
+  ifmis: {
+    type: 'ifmis',
+    label: 'IFMIS Government Payments',
+    shortLabel: 'IFMIS Govt Payments',
+    description: 'MDA/Government contract payments made to the taxpayer to verify declared sales floor.',
+    tracksSales: true,
+    tracksPurchases: false,
+  },
+  wht_sales: {
+    type: 'wht_sales',
+    label: 'WHT Third-Party Data (Supplies / Sales)',
+    shortLabel: 'WHT 3rd-Party Sales',
+    description: 'Withholding tax schedules filed by customers/agents on supplies made by the taxpayer.',
+    tracksSales: true,
+    tracksPurchases: false,
+  },
+  wht_purchases: {
+    type: 'wht_purchases',
+    label: 'WHT Purchases & Supplier Payments',
+    shortLabel: 'WHT Purchases',
+    description: 'Supplier purchases & service expenses subject to WHT / third-party purchase schedules.',
+    tracksSales: false,
+    tracksPurchases: true,
+  },
+};
+
+export interface ColumnMappingConfig {
+  fyCol: string;
+  dateCol: string;
+  salesCol: string;
+  purchasesCol: string;
+  taxCol: string;
+  counterpartyCol: string;
+  refCol: string;
+  grossUpWhtSalesAt6Pct: boolean;
+}
+
+export interface InspectedExternalSheet {
+  sheetName: string;
+  headers: string[];
+  rows: Array<Record<string, unknown>>;
+  suggestedMapping: ColumnMappingConfig;
+  detectedFys: string[];
+}
+
+export interface InspectedExternalFile {
+  fileName: string;
+  fileFormat: 'excel' | 'csv' | 'html';
+  suggestedSourceType: ExternalSourceType;
+  sheets: InspectedExternalSheet[];
+}
+
+function normalizeHeader(h: unknown): string {
+  return String(h ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseFlexibleDateToDmy(val: unknown): string | null {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number' && val > 25000 && val < 80000) {
+    // Excel serial date
+    const utcDays = Math.floor(val - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!Number.isNaN(dt.getTime())) {
+      const dd = String(dt.getUTCDate()).padStart(2, '0');
+      const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const yyyy = dt.getUTCFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
+  }
+  const s = String(val).trim();
+  // DD/MM/YYYY or DD-MM-YYYY
+  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) {
+    const p1 = Number(m[1]);
+    const p2 = Number(m[2]);
+    // Assume DD/MM/YYYY unless middle > 12
+    const dd = p2 > 12 ? p2 : p1;
+    const mm = p2 > 12 ? p1 : p2;
+    return `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${m[3]}`;
+  }
+  // YYYY-MM-DD or YYYY/MM/DD
+  m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (m) {
+    return `${String(Number(m[3])).padStart(2, '0')}/${String(Number(m[2])).padStart(2, '0')}/${m[1]}`;
+  }
+  // Month-Year e.g. Jan-2025, July 2024, 2024-07, Jul-24
+  const monthNames: Record<string, number> = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+    apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+    aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10,
+    nov: 11, november: 11, dec: 12, december: 12,
+  };
+  m = s.match(/^([A-Za-z]{3,9})[\s\-/]+(\d{2,4})$/);
+  if (m) {
+    const mon = monthNames[m[1].toLowerCase()];
+    if (mon) {
+      const yr = m[2].length === 2 ? Number(`20${m[2]}`) : Number(m[2]);
+      return `15/${String(mon).padStart(2, '0')}/${yr}`;
+    }
+  }
+  m = s.match(/^(\d{4})[\-\/](\d{1,2})$/);
+  if (m) {
+    return `15/${String(Number(m[2])).padStart(2, '0')}/${m[1]}`;
+  }
+  return null;
+}
+
+function dmyToUtcMs(dmy: string): number | null {
+  const m = dmy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return null;
+  return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+}
+
+export function normalizeFyLabel(raw: unknown): string | null {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  // e.g. 2023/24, 2023/2024, 2023-24, 2023-2024, FY 2023/24
+  const m = s.match(/(?:FY\s*)?(\d{4})\s*[\/\-]\s*(\d{2,4})/i);
+  if (m) {
+    const y1 = Number(m[1]);
+    const y2Short = m[2].length === 4 ? m[2].slice(2) : m[2].padStart(2, '0');
+    return `${y1}/${y2Short}`;
+  }
+  return null;
+}
+
+function resolveFinancialYear(
+  fyVal: unknown,
+  dateVal: unknown,
+  workspaceReturns: ParsedReturn[],
+  fallbackFy: string
+): string {
+  const explicitFy = normalizeFyLabel(fyVal);
+  if (explicitFy) return explicitFy;
+
+  const dmy = parseFlexibleDateToDmy(dateVal) || parseFlexibleDateToDmy(fyVal);
+  if (dmy) {
+    const ms = dmyToUtcMs(dmy);
+    if (ms !== null) {
+      for (const ret of workspaceReturns) {
+        const start = ret.metadata.periodFrom ? dmyToUtcMs(ret.metadata.periodFrom) : null;
+        const end = ret.metadata.periodTo ? dmyToUtcMs(ret.metadata.periodTo) : null;
+        if (start !== null && end !== null && ms >= start && ms <= end) {
+          return ret.metadata.financialYear;
+        }
+      }
+    }
+    const derived = deriveFinancialYearFromDates('', dmy);
+    if (derived.financialYear && derived.financialYear !== 'Unknown FY') {
+      return derived.financialYear;
+    }
+  }
+
+  return fallbackFy;
+}
+
+function findBestHeaderCol(headers: string[], patterns: RegExp[]): string {
+  for (const pat of patterns) {
+    const match = headers.find((h) => pat.test(h));
+    if (match) return match;
+  }
+  return '';
+}
+
+function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: string[]): ExternalSourceType {
+  const combined = `${fileName} ${sheetName} ${headers.join(' ')}`.toLowerCase();
+  if (/\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
+    return 'vat_return';
+  }
+  if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
+    return 'ifmis';
+  }
+  if (/efris|fiscal|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
+    if (/purchas|supplier|vendor|buyer\s*tin|input|expense/i.test(combined) && !/sales|output|turnover/i.test(combined)) {
+      return 'efris_purchases';
+    }
+    return 'efris_sales';
+  }
+  if (/wht|withhold/i.test(combined)) {
+    if (/purchas|supplier|payee|expense|paid\s*to/i.test(combined) && !/sales|receipt|agent|withheld\s*by/i.test(combined)) {
+      return 'wht_purchases';
+    }
+    return 'wht_sales';
+  }
+  if (/purchas|expense|cost/i.test(combined) && !/sales|revenue|turnover/i.test(combined)) {
+    return 'efris_purchases';
+  }
+  return 'vat_return';
+}
+
+function suggestMappingForHeaders(
+  headers: string[],
+  sourceType: ExternalSourceType
+): ColumnMappingConfig {
+  const fyCol = findBestHeaderCol(headers, [
+    /^financial\s*year$/i,
+    /\bfy\b/i,
+    /year\s*of\s*income/i,
+    /tax\s*period/i,
+    /return\s*period/i,
+    /^period$/i,
+    /month/i,
+  ]);
+  const dateCol = findBestHeaderCol(headers, [
+    /invoice\s*date/i,
+    /payment\s*date/i,
+    /transaction\s*date/i,
+    /filing\s*date/i,
+    /^date$/i,
+    /period\s*to/i,
+    /period/i,
+  ]);
+  const salesCol = findBestHeaderCol(headers, [
+    /vat\s*sales/i,
+    /efris\s*sales/i,
+    /total\s*sales/i,
+    /taxable\s*sales/i,
+    /gross\s*sales/i,
+    /net\s*sales/i,
+    /turnover/i,
+    /revenue/i,
+    /government\s*payment/i,
+    /gross\s*payment/i,
+    /gross\s*amount/i,
+    /sales/i,
+    ...(sourceType === 'ifmis' || sourceType === 'efris_sales' || sourceType === 'wht_sales'
+      ? [/net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      : []),
+  ]);
+  const purchasesCol = findBestHeaderCol(headers, [
+    /vat\s*purchas/i,
+    /efris\s*purchas/i,
+    /wht\s*purchas/i,
+    /total\s*purchas/i,
+    /taxable\s*purchas/i,
+    /gross\s*purchas/i,
+    /purchas/i,
+    /expense/i,
+    /claimed\s*cost/i,
+    ...(sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
+      ? [/gross\s*amount/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      : []),
+  ]);
+  const taxCol = findBestHeaderCol(headers, [
+    /wht\s*amount/i,
+    /withholding\s*tax/i,
+    /\bwht\b/i,
+    /output\s*vat/i,
+    /vat\s*amount/i,
+    /tax\s*withheld/i,
+    /tax\s*amount/i,
+    /\bvat\b/i,
+  ]);
+  const counterpartyCol = findBestHeaderCol(headers, [
+    /ministry|mda|agency|entity/i,
+    /withholding\s*agent/i,
+    /supplier|vendor/i,
+    /customer|buyer|client/i,
+    /counterparty|party\s*name/i,
+    /description|particulars/i,
+  ]);
+  const refCol = findBestHeaderCol(headers, [
+    /fdn|invoice\s*no|voucher|receipt|reference|ref\s*no|tin/i,
+  ]);
+
+  return {
+    fyCol,
+    dateCol,
+    salesCol: salesCol === purchasesCol && sourceType === 'efris_purchases' ? '' : salesCol,
+    purchasesCol: purchasesCol === salesCol && (sourceType === 'efris_sales' || sourceType === 'ifmis' || sourceType === 'wht_sales') ? '' : purchasesCol,
+    taxCol,
+    counterpartyCol,
+    refCol,
+    grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
+  };
+}
+
+function buildRowsFrom2DGrid(grid: unknown[][]): {
+  headers: string[];
+  rows: Array<Record<string, unknown>>;
+} {
+  // Scan first 15 rows to locate the best header row
+  let headerRowIdx = 0;
+  let bestScore = -1;
+  for (let i = 0; i < Math.min(15, grid.length); i++) {
+    const row = grid[i] || [];
+    const nonEmpty = row.filter((c) => String(c ?? '').trim() !== '');
+    if (nonEmpty.length < 2) continue;
+    const textCells = nonEmpty.filter((c) => typeof c === 'string' && !/^[\d,.\-()]+$/.test(c.trim()));
+    const keywordMatches = nonEmpty.filter((c) =>
+      /date|period|year|fy|sales|purchas|amount|gross|net|vat|wht|tax|tin|invoice|mda|vendor|supplier|expense|total/i.test(
+        String(c)
+      )
+    ).length;
+    const score = textCells.length + keywordMatches * 3;
+    if (score > bestScore) {
+      bestScore = score;
+      headerRowIdx = i;
+    }
+  }
+
+  const rawHeaders = grid[headerRowIdx] || [];
+  const usedNames = new Map<string, number>();
+  const headers: string[] = rawHeaders.map((h, idx) => {
+    const base = normalizeHeader(h) || `Column_${idx + 1}`;
+    const count = usedNames.get(base) ?? 0;
+    usedNames.set(base, count + 1);
+    return count === 0 ? base : `${base}_${count + 1}`;
+  });
+
+  const rows: Array<Record<string, unknown>> = [];
+  for (let r = headerRowIdx + 1; r < grid.length; r++) {
+    const arr = grid[r] || [];
+    const hasAny = arr.some((c) => String(c ?? '').trim() !== '');
+    if (!hasAny) continue;
+    // Skip grand total footer lines if first cell explicitly says Total / Grand Total
+    const firstText = String(arr[0] ?? '').trim();
+    const secondText = String(arr[1] ?? '').trim();
+    if (/^(grand\s*)?total\b/i.test(firstText) || /^(grand\s*)?total\b/i.test(secondText)) {
+      continue;
+    }
+    const obj: Record<string, unknown> = {};
+    headers.forEach((h, idx) => {
+      obj[h] = arr[idx] ?? '';
+    });
+    rows.push(obj);
+  }
+
+  return { headers, rows };
+}
+
+function parseHtmlExternalTables(htmlText: string): Array<{
+  sheetName: string;
+  headers: string[];
+  rows: Array<Record<string, unknown>>;
+}> {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(htmlText, 'text/html');
+  const results: Array<{
+    sheetName: string;
+    headers: string[];
+    rows: Array<Record<string, unknown>>;
+  }> = [];
+
+  // 1. Check for standard HTML tables with >= 2 rows and >= 2 columns
+  const tables = Array.from(doc.querySelectorAll('table'));
+  tables.forEach((tbl, tIdx) => {
+    const trs = Array.from(tbl.querySelectorAll('tr'));
+    if (trs.length < 2) return;
+    const grid: unknown[][] = [];
+    for (const tr of trs) {
+      const cells = Array.from(tr.querySelectorAll('th, td')).map((cell) => {
+        const inp = cell.querySelector('input, select') as HTMLInputElement | null;
+        if (inp) return inp.value ?? '';
+        return (cell.textContent || '').replace(/\s+/g, ' ').trim();
+      });
+      if (cells.length >= 2 && cells.some(Boolean)) {
+        grid.push(cells);
+      }
+    }
+    if (grid.length >= 2) {
+      const { headers, rows } = buildRowsFrom2DGrid(grid);
+      if (rows.length > 0) {
+        results.push({ sheetName: `HTML Table ${tIdx + 1}`, headers, rows });
+      }
+    }
+  });
+
+  // 2. Check URA VAT HTML form fields if no clean multi-row table worked or as an extra summary sheet
+  const vatSalesIds = ['totalSales', 'totTaxableSales', 'totOutputSales', 'standardRatedSales', 'totSupplyValue'];
+  const vatPurchIds = ['totalPurchases', 'totTaxablePurchases', 'totInputPurchases', 'localPurchases'];
+  let foundVatSales: number | null = null;
+  let foundVatPurch: number | null = null;
+  for (const id of vatSalesIds) {
+    const el = doc.getElementById(id) as HTMLInputElement | null;
+    if (el) {
+      const parsed = parseNumericValue(el.value || el.textContent);
+      if (parsed.value !== null) {
+        foundVatSales = parsed.value;
+        break;
+      }
+    }
+  }
+  for (const id of vatPurchIds) {
+    const el = doc.getElementById(id) as HTMLInputElement | null;
+    if (el) {
+      const parsed = parseNumericValue(el.value || el.textContent);
+      if (parsed.value !== null) {
+        foundVatPurch = parsed.value;
+        break;
+      }
+    }
+  }
+  if (foundVatSales !== null || foundVatPurch !== null) {
+    results.unshift({
+      sheetName: 'VAT HTML Form Summary',
+      headers: ['Period', 'VAT Sales', 'VAT Purchases'],
+      rows: [
+        {
+          Period: 'Extracted VAT HTML',
+          'VAT Sales': foundVatSales ?? '',
+          'VAT Purchases': foundVatPurch ?? '',
+        },
+      ],
+    });
+  }
+
+  return results;
+}
+
+export async function inspectExternalFile(
+  file: File,
+  workspaceReturns: ParsedReturn[],
+  preferredSourceType?: ExternalSourceType
+): Promise<InspectedExternalFile> {
+  const lower = file.name.toLowerCase();
+  const fallbackFy =
+    workspaceReturns[workspaceReturns.length - 1]?.metadata.financialYear || '2024/25';
+
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+    const text = await file.text();
+    const rawSheets = parseHtmlExternalTables(text);
+    const sourceType =
+      preferredSourceType ||
+      detectSourceTypeFromMeta(
+        file.name,
+        rawSheets[0]?.sheetName || '',
+        rawSheets[0]?.headers || []
+      );
+    const sheets: InspectedExternalSheet[] = rawSheets.map((s) => {
+      const mapping = suggestMappingForHeaders(s.headers, sourceType);
+      const fySet = new Set<string>();
+      s.rows.forEach((r) => {
+        fySet.add(
+          resolveFinancialYear(
+            mapping.fyCol ? r[mapping.fyCol] : '',
+            mapping.dateCol ? r[mapping.dateCol] : '',
+            workspaceReturns,
+            fallbackFy
+          )
+        );
+      });
+      return {
+        sheetName: s.sheetName,
+        headers: s.headers,
+        rows: s.rows,
+        suggestedMapping: mapping,
+        detectedFys: Array.from(fySet),
+      };
+    });
+    return {
+      fileName: file.name,
+      fileFormat: 'html',
+      suggestedSourceType: sourceType,
+      sheets,
+    };
+  }
+
+  const buf = await file.arrayBuffer();
+  const isCsv = lower.endsWith('.csv');
+  const wb = XLSX.read(buf, { type: 'array', raw: isCsv });
+
+  const sheets: InspectedExternalSheet[] = [];
+  let firstType: ExternalSourceType | null = null;
+
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+    const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+    if (grid.length < 2) continue;
+    const { headers, rows } = buildRowsFrom2DGrid(grid);
+    if (rows.length === 0) continue;
+
+    const inferredType =
+      preferredSourceType || detectSourceTypeFromMeta(file.name, sheetName, headers);
+    if (!firstType) firstType = inferredType;
+
+    const mapping = suggestMappingForHeaders(headers, inferredType);
+    const fySet = new Set<string>();
+    rows.forEach((r) => {
+      fySet.add(
+        resolveFinancialYear(
+          mapping.fyCol ? r[mapping.fyCol] : '',
+          mapping.dateCol ? r[mapping.dateCol] : '',
+          workspaceReturns,
+          fallbackFy
+        )
+      );
+    });
+
+    sheets.push({
+      sheetName,
+      headers,
+      rows,
+      suggestedMapping: mapping,
+      detectedFys: Array.from(fySet),
+    });
+  }
+
+  return {
+    fileName: file.name,
+    fileFormat: isCsv ? 'csv' : 'excel',
+    suggestedSourceType: preferredSourceType || firstType || 'vat_return',
+    sheets,
+  };
+}
+
+function toNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  const parsed = parseNumericValue(String(raw));
+  return parsed.value;
+}
+
+export function buildExternalRecordsFromSheet(params: {
+  fileName: string;
+  sourceType: ExternalSourceType;
+  sheet: InspectedExternalSheet;
+  mapping: ColumnMappingConfig;
+  workspaceReturns: ParsedReturn[];
+  overrideFinancialYear?: string; // if 'AUTO', group rows by detected FY; otherwise force specific FY
+  notes?: string;
+}): ExternalSummaryRecord[] {
+  const {
+    fileName,
+    sourceType,
+    sheet,
+    mapping,
+    workspaceReturns,
+    overrideFinancialYear = 'AUTO',
+    notes,
+  } = params;
+
+  const fallbackFy =
+    overrideFinancialYear !== 'AUTO'
+      ? overrideFinancialYear
+      : workspaceReturns[workspaceReturns.length - 1]?.metadata.financialYear || '2024/25';
+
+  const grouped = new Map<
+    string,
+    {
+      salesSum: number;
+      hasSales: boolean;
+      purchasesSum: number;
+      hasPurchases: boolean;
+      taxSum: number;
+      hasTax: boolean;
+      count: number;
+      periods: Set<string>;
+      samples: ExternalDataSampleRow[];
+    }
+  >();
+
+  for (const row of sheet.rows) {
+    const fy =
+      overrideFinancialYear !== 'AUTO'
+        ? overrideFinancialYear
+        : resolveFinancialYear(
+            mapping.fyCol ? row[mapping.fyCol] : '',
+            mapping.dateCol ? row[mapping.dateCol] : '',
+            workspaceReturns,
+            fallbackFy
+          );
+
+    const salesRaw = mapping.salesCol ? toNumber(row[mapping.salesCol]) : null;
+    const purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
+    const taxRaw = mapping.taxCol ? toNumber(row[mapping.taxCol]) : null;
+
+    const computedSales =
+      salesRaw !== null
+        ? salesRaw
+        : mapping.grossUpWhtSalesAt6Pct && taxRaw !== null
+        ? Number((taxRaw / 0.06).toFixed(2))
+        : null;
+
+    // Skip rows with no monetary data at all
+    if (computedSales === null && purchRaw === null && taxRaw === null) continue;
+
+    let grp = grouped.get(fy);
+    if (!grp) {
+      grp = {
+        salesSum: 0,
+        hasSales: false,
+        purchasesSum: 0,
+        hasPurchases: false,
+        taxSum: 0,
+        hasTax: false,
+        count: 0,
+        periods: new Set<string>(),
+        samples: [],
+      };
+      grouped.set(fy, grp);
+    }
+
+    if (computedSales !== null) {
+      grp.salesSum += computedSales;
+      grp.hasSales = true;
+    }
+    if (purchRaw !== null) {
+      grp.purchasesSum += purchRaw;
+      grp.hasPurchases = true;
+    }
+    if (taxRaw !== null) {
+      grp.taxSum += taxRaw;
+      grp.hasTax = true;
+    }
+    grp.count += 1;
+
+    const pLabel = String(
+      (mapping.dateCol && row[mapping.dateCol]) ||
+        (mapping.fyCol && row[mapping.fyCol]) ||
+        ''
+    ).trim();
+    if (pLabel) grp.periods.add(pLabel);
+
+    if (grp.samples.length < 40) {
+      grp.samples.push({
+        period: pLabel || fy,
+        counterparty: mapping.counterpartyCol
+          ? String(row[mapping.counterpartyCol] ?? '').trim()
+          : undefined,
+        reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : undefined,
+        salesAmount: computedSales,
+        purchasesAmount: purchRaw,
+        taxAmount: taxRaw,
+      });
+    }
+  }
+
+  const results: ExternalSummaryRecord[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const [fy, g] of grouped.entries()) {
+    const periodArr = Array.from(g.periods);
+    const periodCoverage =
+      periodArr.length === 0
+        ? `${g.count} row(s)`
+        : periodArr.length <= 2
+        ? `${periodArr.join(' – ')} (${g.count} row${g.count === 1 ? '' : 's'})`
+        : `${periodArr.length} periods/dates (${g.count} rows)`;
+
+    // If user uploaded a file with BOTH sales & purchases under efris_sales/efris_purchases or wht_sales/wht_purchases,
+    // allow splitting cleanly so both sales and purchases trackers receive their side.
+    if (sourceType === 'efris_sales' && g.hasPurchases && !g.hasSales) {
+      results.push({
+        id: `ext_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        sourceType: 'efris_purchases',
+        financialYear: fy,
+        fileName,
+        uploadedAt: nowIso,
+        entryMode: 'file_upload',
+        salesAmount: null,
+        purchasesAmount: Number(g.purchasesSum.toFixed(2)),
+        taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
+        recordCount: g.count,
+        periodCoverage,
+        notes,
+        sampleRows: g.samples,
+      });
+      continue;
+    }
+
+    if (
+      (sourceType === 'efris_sales' || sourceType === 'efris_purchases') &&
+      g.hasSales &&
+      g.hasPurchases
+    ) {
+      results.push({
+        id: `ext_${Date.now()}_es_${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: 'efris_sales',
+        financialYear: fy,
+        fileName,
+        uploadedAt: nowIso,
+        entryMode: 'file_upload',
+        salesAmount: Number(g.salesSum.toFixed(2)),
+        purchasesAmount: null,
+        taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
+        recordCount: g.count,
+        periodCoverage,
+        notes,
+        sampleRows: g.samples,
+      });
+      results.push({
+        id: `ext_${Date.now()}_ep_${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: 'efris_purchases',
+        financialYear: fy,
+        fileName,
+        uploadedAt: nowIso,
+        entryMode: 'file_upload',
+        salesAmount: null,
+        purchasesAmount: Number(g.purchasesSum.toFixed(2)),
+        taxAmount: null,
+        recordCount: g.count,
+        periodCoverage,
+        notes,
+        sampleRows: g.samples,
+      });
+      continue;
+    }
+
+    if (
+      (sourceType === 'wht_sales' || sourceType === 'wht_purchases') &&
+      g.hasSales &&
+      g.hasPurchases
+    ) {
+      results.push({
+        id: `ext_${Date.now()}_ws_${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: 'wht_sales',
+        financialYear: fy,
+        fileName,
+        uploadedAt: nowIso,
+        entryMode: 'file_upload',
+        salesAmount: Number(g.salesSum.toFixed(2)),
+        purchasesAmount: null,
+        taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
+        recordCount: g.count,
+        periodCoverage,
+        notes,
+        sampleRows: g.samples,
+      });
+      results.push({
+        id: `ext_${Date.now()}_wp_${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: 'wht_purchases',
+        financialYear: fy,
+        fileName,
+        uploadedAt: nowIso,
+        entryMode: 'file_upload',
+        salesAmount: null,
+        purchasesAmount: Number(g.purchasesSum.toFixed(2)),
+        taxAmount: null,
+        recordCount: g.count,
+        periodCoverage,
+        notes,
+        sampleRows: g.samples,
+      });
+      continue;
+    }
+
+    results.push({
+      id: `ext_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sourceType,
+      financialYear: fy,
+      fileName,
+      uploadedAt: nowIso,
+      entryMode: 'file_upload',
+      salesAmount: g.hasSales ? Number(g.salesSum.toFixed(2)) : null,
+      purchasesAmount: g.hasPurchases ? Number(g.purchasesSum.toFixed(2)) : null,
+      taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
+      recordCount: g.count,
+      periodCoverage,
+      notes,
+      sampleRows: g.samples,
+    });
+  }
+
+  return results;
+}
+
+export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
+  const templates: Record<ExternalSourceType, { name: string; csv: string }> = {
+    vat_return: {
+      name: 'URA_VAT_Return_Summary_Template.csv',
+      csv: [
+        'Financial Year,Period,VAT Sales (UGX),VAT Purchases (UGX),Net VAT Paid (UGX)',
+        '2024/25,Jul-2024,145000000,98000000,8460000',
+        '2024/25,Aug-2024,152000000,104000000,8640000',
+      ].join('\n'),
+    },
+    efris_sales: {
+      name: 'URA_EFRIS_Sales_Template.csv',
+      csv: [
+        'Financial Year,Invoice Date,FDN / Invoice No,Buyer Name,EFRIS Sales Amount (UGX),Output VAT (UGX)',
+        '2024/25,15/08/2024,FDN-2024-001,Ministry of Health,180000000,32400000',
+        '2024/25,20/09/2024,FDN-2024-002,City Pharmacy Ltd,95000000,17100000',
+      ].join('\n'),
+    },
+    efris_purchases: {
+      name: 'URA_EFRIS_Purchases_Template.csv',
+      csv: [
+        'Financial Year,Invoice Date,FDN / Invoice No,Supplier Name,EFRIS Purchases Amount (UGX),Input VAT (UGX)',
+        '2024/25,10/08/2024,SUP-8812,Abacus Pharma Africa,220000000,39600000',
+        '2024/25,18/10/2024,SUP-9041,Kampala Logistics Ltd,42000000,7560000',
+      ].join('\n'),
+    },
+    ifmis: {
+      name: 'URA_IFMIS_Government_Payments_Template.csv',
+      csv: [
+        'Financial Year,Payment Date,Voucher No,Ministry / MDA,Gross Payment Amount (UGX),WHT Withheld (UGX)',
+        '2024/25,22/08/2024,IFMIS-44102,National Medical Stores,250000000,15000000',
+        '2024/25,14/11/2024,IFMIS-51908,Mulago National Referral Hospital,110000000,6600000',
+      ].join('\n'),
+    },
+    wht_sales: {
+      name: 'URA_WHT_ThirdParty_Sales_Template.csv',
+      csv: [
+        'Financial Year,Payment Date,Reference,Withholding Agent,Gross Supplies Amount (UGX),WHT 6% Deducted (UGX)',
+        '2024/25,05/09/2024,WHT-10091,National Medical Stores,250000000,15000000',
+        '2024/25,19/12/2024,WHT-10412,Joint Medical Store,85000000,5100000',
+      ].join('\n'),
+    },
+    wht_purchases: {
+      name: 'URA_WHT_Purchases_Template.csv',
+      csv: [
+        'Financial Year,Payment Date,Reference,Supplier / Payee,Purchases / Expense Amount (UGX),WHT Deducted (UGX)',
+        '2024/25,12/08/2024,PV-2024-11,Consultancy Associates Ltd,36000000,2160000',
+        '2024/25,30/09/2024,PV-2024-28,TransAfrica Hauliers,64000000,3840000',
+      ].join('\n'),
+    },
+  };
+
+  const tpl = templates[sourceType];
+  const blob = new Blob([tpl.csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = tpl.name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

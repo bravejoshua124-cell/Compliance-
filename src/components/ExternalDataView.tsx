@@ -1,0 +1,925 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Info,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {
+  ExternalSourceType,
+  ExternalSummaryRecord,
+  ParsedReturn,
+  TaxpayerWorkspace,
+} from '../types/ura';
+import {
+  buildExternalRecordsFromSheet,
+  downloadExternalTemplate,
+  EXTERNAL_SOURCE_CATALOG,
+  inspectExternalFile,
+  type ColumnMappingConfig,
+  type InspectedExternalFile,
+} from '../engine/externalDataParser';
+import { formatPercent, formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
+import {
+  buildExternalVarianceAnalysis,
+  getPeriodDurationDays,
+} from '../engine/riskAndValidationEngine';
+import type { StandardCheckStatus } from '../engine/financialStatementsEngine';
+
+interface ExternalDataViewProps {
+  workspace: TaxpayerWorkspace | null;
+  sortedReturns: ParsedReturn[];
+  externalRecords: ExternalSummaryRecord[];
+  onAddExternalRecords: (records: ExternalSummaryRecord[]) => void;
+  onDeleteExternalRecord: (recordId: string) => void;
+}
+
+const SOURCE_ORDER: ExternalSourceType[] = [
+  'vat_return',
+  'efris_sales',
+  'efris_purchases',
+  'ifmis',
+  'wht_sales',
+  'wht_purchases',
+];
+
+export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
+  workspace,
+  sortedReturns,
+  externalRecords,
+  onAddExternalRecords,
+  onDeleteExternalRecord,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedSourceType, setSelectedSourceType] = useState<ExternalSourceType>('vat_return');
+  const [entryTab, setEntryTab] = useState<'upload' | 'manual'>('upload');
+  const [isDragging, setIsDragging] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Pending file inspection & column mapping state
+  const [inspected, setInspected] = useState<InspectedExternalFile | null>(null);
+  const [selectedSheetIdx, setSelectedSheetIdx] = useState(0);
+  const [mapping, setMapping] = useState<ColumnMappingConfig | null>(null);
+  const [overrideFy, setOverrideFy] = useState<string>('AUTO');
+  const [uploadNotes, setUploadNotes] = useState('');
+
+  // Manual summary entry state
+  const availableFys = useMemo(
+    () =>
+      sortedReturns.length > 0
+        ? sortedReturns.map((r) => r.metadata.financialYear)
+        : ['2023/24', '2024/25'],
+    [sortedReturns]
+  );
+  const [manualFy, setManualFy] = useState<string>(() => availableFys[availableFys.length - 1] || '2024/25');
+  const [manualSales, setManualSales] = useState('');
+  const [manualPurchases, setManualPurchases] = useState('');
+  const [manualTax, setManualTax] = useState('');
+  const [manualCoverage, setManualCoverage] = useState('Annual / 12-Month Summary');
+  const [manualNotes, setManualNotes] = useState('');
+
+  const varianceByYear = useMemo(
+    () => buildExternalVarianceAnalysis(sortedReturns, externalRecords),
+    [sortedReturns, externalRecords]
+  );
+
+  const kpiSummary = useMemo(() => {
+    const shortfalls = varianceByYear
+      .map((y) => y.maxSalesShortfall)
+      .filter((x): x is number => x !== null);
+    const unsupported = varianceByYear
+      .map((y) => y.maxUnsupportedPurchases)
+      .filter((x): x is number => x !== null);
+    const coveredFys = new Set(externalRecords.map((r) => r.financialYear)).size;
+    return {
+      datasetCount: externalRecords.length,
+      coveredFys,
+      maxShortfall: shortfalls.length > 0 ? Math.max(...shortfalls) : null,
+      maxUnsupported: unsupported.length > 0 ? Math.max(...unsupported) : null,
+    };
+  }, [varianceByYear, externalRecords]);
+
+  const activeSheet = inspected?.sheets[selectedSheetIdx] ?? null;
+
+  const previewAggregated = useMemo(() => {
+    if (!inspected || !activeSheet || !mapping) return [];
+    return buildExternalRecordsFromSheet({
+      fileName: inspected.fileName,
+      sourceType: selectedSourceType,
+      sheet: activeSheet,
+      mapping,
+      workspaceReturns: sortedReturns,
+      overrideFinancialYear: overrideFy,
+      notes: uploadNotes.trim() || undefined,
+    });
+  }, [inspected, activeSheet, mapping, selectedSourceType, sortedReturns, overrideFy, uploadNotes]);
+
+  const handleFileChosen = async (file: File | undefined) => {
+    if (!file) return;
+    setStatusMsg(null);
+    try {
+      const res = await inspectExternalFile(file, sortedReturns);
+      if (res.sheets.length === 0) {
+        setStatusMsg({
+          type: 'err',
+          text: `${file.name}: No tabular rows with headers were detected. Download a CSV template or verify the spreadsheet layout.`,
+        });
+        return;
+      }
+      setInspected(res);
+      setSelectedSourceType(res.suggestedSourceType);
+      setSelectedSheetIdx(0);
+      setMapping(res.sheets[0].suggestedMapping);
+      setOverrideFy('AUTO');
+      setUploadNotes('');
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: `${file.name}: Unable to inspect file (${err instanceof Error ? err.message : 'Unknown error'}).`,
+      });
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (previewAggregated.length === 0) {
+      setStatusMsg({
+        type: 'err',
+        text: 'No numeric sales, purchases, or tax amounts were matched with the current column mapping.',
+      });
+      return;
+    }
+    onAddExternalRecords(previewAggregated);
+    setStatusMsg({
+      type: 'ok',
+      text: `Saved ${previewAggregated.length} external dataset summary record(s) from ${inspected?.fileName}.`,
+    });
+    setInspected(null);
+    setMapping(null);
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parseOpt = (raw: string): number | null => {
+      const cleaned = raw.replace(/,/g, '').trim();
+      if (!cleaned) return null;
+      const n = Number(cleaned);
+      return Number.isFinite(n) ? n : null;
+    };
+    const salesVal = parseOpt(manualSales);
+    const purchVal = parseOpt(manualPurchases);
+    const taxVal = parseOpt(manualTax);
+
+    if (salesVal === null && purchVal === null && taxVal === null) {
+      setStatusMsg({
+        type: 'err',
+        text: 'Enter at least one Sales, Purchases, or Tax amount before saving.',
+      });
+      return;
+    }
+
+    const meta = EXTERNAL_SOURCE_CATALOG[selectedSourceType];
+    const finalSales =
+      salesVal !== null
+        ? salesVal
+        : selectedSourceType === 'wht_sales' && taxVal !== null
+        ? Number((taxVal / 0.06).toFixed(2))
+        : null;
+
+    const record: ExternalSummaryRecord = {
+      id: `ext_man_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sourceType: selectedSourceType,
+      financialYear: manualFy || availableFys[availableFys.length - 1] || '2024/25',
+      fileName: `Manual Entry — ${meta.shortLabel}`,
+      uploadedAt: new Date().toISOString(),
+      entryMode: 'manual_entry',
+      salesAmount: finalSales,
+      purchasesAmount: purchVal,
+      taxAmount: taxVal,
+      recordCount: 1,
+      periodCoverage: manualCoverage.trim() || 'Manual Summary',
+      notes: manualNotes.trim() || undefined,
+    };
+
+    onAddExternalRecords([record]);
+    setStatusMsg({
+      type: 'ok',
+      text: `Saved ${meta.shortLabel} summary for FY ${record.financialYear}.`,
+    });
+    setManualSales('');
+    setManualPurchases('');
+    setManualTax('');
+    setManualNotes('');
+  };
+
+  if (!workspace) {
+    return (
+      <div className="border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        Upload taxpayer Income Tax returns first before attaching VAT, EFRIS, IFMIS, or WHT verification schedules.
+      </div>
+    );
+  }
+
+  const renderStatus = (status: StandardCheckStatus) => {
+    const Icon =
+      status === 'PASS'
+        ? CheckCircle2
+        : status === 'FAILED'
+        ? AlertCircle
+        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
+        ? AlertTriangle
+        : Info;
+    const tone =
+      status === 'PASS'
+        ? 'text-emerald-700'
+        : status === 'FAILED'
+        ? 'text-rose-700'
+        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
+        ? 'text-amber-700'
+        : 'text-slate-500';
+    return (
+      <span className={`inline-flex items-center gap-1 font-semibold whitespace-nowrap ${tone}`}>
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        {status}
+      </span>
+    );
+  };
+
+  const activeMeta = EXTERNAL_SOURCE_CATALOG[selectedSourceType];
+
+  return (
+    <div className="space-y-5">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="border border-slate-200 bg-white p-3.5">
+          <div className="text-xs text-slate-500">Uploaded 3rd-Party Schedules</div>
+          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
+            {kpiSummary.datasetCount}
+          </div>
+        </div>
+        <div className="border border-slate-200 bg-white p-3.5">
+          <div className="text-xs text-slate-500">Financial Years Covered</div>
+          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
+            {kpiSummary.coveredFys}
+          </div>
+        </div>
+        <div className="border border-slate-200 bg-white p-3.5">
+          <div className="text-xs text-slate-500">Max Sales Shortfall vs 3rd-Party</div>
+          <div
+            className={`mt-1 font-mono-num text-lg font-semibold ${
+              kpiSummary.maxShortfall ? 'text-rose-700' : 'text-slate-900'
+            }`}
+          >
+            {kpiSummary.maxShortfall ? `UGX ${formatUgx(kpiSummary.maxShortfall)}` : 'None flagged'}
+          </div>
+        </div>
+        <div className="border border-slate-200 bg-white p-3.5">
+          <div className="text-xs text-slate-500">Max Unsupported Purchases Gap</div>
+          <div
+            className={`mt-1 font-mono-num text-lg font-semibold ${
+              kpiSummary.maxUnsupported ? 'text-amber-700' : 'text-slate-900'
+            }`}
+          >
+            {kpiSummary.maxUnsupported
+              ? `UGX ${formatUgx(kpiSummary.maxUnsupported)}`
+              : 'None flagged'}
+          </div>
+        </div>
+      </div>
+
+      {/* Ingestion Panel */}
+      <div className="border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Upload External Declarations & Third-Party Schedules
+            </h3>
+            <p className="text-xs text-slate-500">
+              Cross-verify Income Tax P&L Sales, Purchases, and Claimed Expenses against VAT, EFRIS, IFMIS, and WHT records.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded border border-slate-200 bg-white p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setEntryTab('upload')}
+              className={`rounded px-3 py-1 font-medium whitespace-nowrap ${
+                entryTab === 'upload'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Upload File (Excel / CSV / HTML)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryTab('manual')}
+              className={`rounded px-3 py-1 font-medium whitespace-nowrap ${
+                entryTab === 'manual'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Manual Summary Entry
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-4 p-4">
+          {/* Source Type Selector */}
+          <div>
+            <div className="mb-2 text-xs font-medium text-slate-700">1. Select Data Source</div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {SOURCE_ORDER.map((srcType) => {
+                const meta = EXTERNAL_SOURCE_CATALOG[srcType];
+                const active = selectedSourceType === srcType;
+                return (
+                  <button
+                    key={srcType}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSourceType(srcType);
+                      if (activeSheet && mapping) {
+                        setMapping((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                grossUpWhtSalesAt6Pct:
+                                  srcType === 'wht_sales' && !prev.salesCol && Boolean(prev.taxCol),
+                              }
+                            : prev
+                        );
+                      }
+                    }}
+                    className={`border px-3 py-2 text-left text-xs transition-colors ${
+                      active
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-semibold whitespace-nowrap truncate">{meta.shortLabel}</div>
+                    <div
+                      className={`mt-0.5 text-[10px] ${
+                        active ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {meta.tracksSales && meta.tracksPurchases
+                        ? 'Sales & Purchases'
+                        : meta.tracksSales
+                        ? 'Sales Verification'
+                        : 'Purchases / Expenses'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>{activeMeta.description}</span>
+              <button
+                type="button"
+                onClick={() => downloadExternalTemplate(selectedSourceType)}
+                className="inline-flex items-center gap-1.5 font-medium text-slate-800 underline hover:text-slate-950 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download {activeMeta.shortLabel} CSV Template
+              </button>
+            </div>
+          </div>
+
+          {entryTab === 'upload' ? (
+            <>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  void handleFileChosen(e.dataTransfer.files?.[0]);
+                }}
+                className={`flex flex-col items-center justify-center border-2 border-dashed px-6 py-7 text-center transition-colors ${
+                  isDragging ? 'border-slate-900 bg-slate-100' : 'border-slate-300 bg-slate-50/50'
+                }`}
+              >
+                <FileSpreadsheet className="h-7 w-7 text-slate-600" />
+                <div className="mt-2 text-xs font-semibold text-slate-900">
+                  Drop {activeMeta.label} (.xlsx, .xls, .csv, .html)
+                </div>
+                <p className="mt-1 max-w-lg text-[11px] text-slate-500">
+                  Supports both monthly summary tables and line-by-line invoice/payment exports. Amounts are automatically aggregated by Financial Year.
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.html,.htm"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFileChosen(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-3 inline-flex items-center gap-2 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Select External File
+                </button>
+              </div>
+
+              {/* Column Mapping & Preview Panel */}
+              {inspected && activeSheet && mapping && (
+                <div className="border border-slate-300 bg-slate-50 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div className="text-xs">
+                      <span className="font-semibold text-slate-900">Mapping Preview:</span>{' '}
+                      <span className="font-mono text-slate-700">{inspected.fileName}</span>{' '}
+                      <span className="text-slate-500">· {activeSheet.rows.length} rows detected</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspected(null);
+                        setMapping(null);
+                      }}
+                      className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                    {inspected.sheets.length > 1 && (
+                      <div>
+                        <label className="block font-medium text-slate-700">Worksheet</label>
+                        <select
+                          value={selectedSheetIdx}
+                          onChange={(e) => {
+                            const idx = Number(e.target.value);
+                            setSelectedSheetIdx(idx);
+                            setMapping(inspected.sheets[idx].suggestedMapping);
+                          }}
+                          className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                        >
+                          {inspected.sheets.map((s, idx) => (
+                            <option key={s.sheetName} value={idx}>
+                              {s.sheetName} ({s.rows.length} rows)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block font-medium text-slate-700">Target Financial Year</label>
+                      <select
+                        value={overrideFy}
+                        onChange={(e) => setOverrideFy(e.target.value)}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="AUTO">Auto-detect from FY / Date column</option>
+                        {availableFys.map((fy) => (
+                          <option key={fy} value={fy}>
+                            Assign all rows to FY {fy}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">Financial Year / Period Column</label>
+                      <select
+                        value={mapping.fyCol}
+                        onChange={(e) => setMapping({ ...mapping, fyCol: e.target.value })}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="">-- None --</option>
+                        {activeSheet.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">Date Column</label>
+                      <select
+                        value={mapping.dateCol}
+                        onChange={(e) => setMapping({ ...mapping, dateCol: e.target.value })}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="">-- None --</option>
+                        {activeSheet.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">
+                        Sales / Gross Receipts Column
+                      </label>
+                      <select
+                        value={mapping.salesCol}
+                        onChange={(e) => setMapping({ ...mapping, salesCol: e.target.value })}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="">-- None --</option>
+                        {activeSheet.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">
+                        Purchases / Expenses Column
+                      </label>
+                      <select
+                        value={mapping.purchasesCol}
+                        onChange={(e) => setMapping({ ...mapping, purchasesCol: e.target.value })}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="">-- None --</option>
+                        {activeSheet.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">
+                        Tax / VAT / WHT Column
+                      </label>
+                      <select
+                        value={mapping.taxCol}
+                        onChange={(e) => setMapping({ ...mapping, taxCol: e.target.value })}
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      >
+                        <option value="">-- None --</option>
+                        {activeSheet.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-700">Notes (Optional)</label>
+                      <input
+                        type="text"
+                        value={uploadNotes}
+                        onChange={(e) => setUploadNotes(e.target.value)}
+                        placeholder="e.g., eTax VAT dump verified"
+                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedSourceType === 'wht_sales' && !mapping.salesCol && mapping.taxCol && (
+                    <label className="flex items-center gap-2 text-xs text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={mapping.grossUpWhtSalesAt6Pct}
+                        onChange={(e) =>
+                          setMapping({ ...mapping, grossUpWhtSalesAt6Pct: e.target.checked })
+                        }
+                      />
+                      <span>
+                        Imply gross supplies from 6% WHT deducted (<code>WHT ÷ 0.06</code>) when no Gross Amount column is mapped
+                      </span>
+                    </label>
+                  )}
+
+                  {/* Aggregated Preview */}
+                  <div className="border border-slate-200 bg-white">
+                    <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
+                      Aggregated Summary Preview by Financial Year
+                    </div>
+                    {previewAggregated.length === 0 ? (
+                      <div className="p-3 text-xs text-amber-700">
+                        Select at least one Sales, Purchases, or Tax column to preview totals.
+                      </div>
+                    ) : (
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
+                            <th className="px-3 py-1.5 font-semibold">Source</th>
+                            <th className="px-3 py-1.5 font-semibold">FY</th>
+                            <th className="px-3 py-1.5 text-right font-semibold">Sales / Receipts (UGX)</th>
+                            <th className="px-3 py-1.5 text-right font-semibold">Purchases / Expenses (UGX)</th>
+                            <th className="px-3 py-1.5 text-right font-semibold">Tax / WHT (UGX)</th>
+                            <th className="px-3 py-1.5 text-right font-semibold">Rows</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {previewAggregated.map((rec) => (
+                            <tr key={rec.id}>
+                              <td className="px-3 py-1.5 font-medium text-slate-900">
+                                {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
+                              </td>
+                              <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
+                              <td className="px-3 py-1.5 text-right font-mono-num">
+                                {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono-num">
+                                {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono-num">
+                                {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-mono-num">
+                                {rec.recordCount}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleConfirmImport}
+                      className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Save External Dataset
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <form onSubmit={handleManualSubmit} className="grid grid-cols-1 gap-3 border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label className="block font-medium text-slate-700">Financial Year</label>
+                <select
+                  value={manualFy}
+                  onChange={(e) => setManualFy(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                >
+                  {availableFys.map((fy) => (
+                    <option key={fy} value={fy}>
+                      {fy}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {(activeMeta.tracksSales || selectedSourceType === 'vat_return') && (
+                <div>
+                  <label className="block font-medium text-slate-700">
+                    {selectedSourceType === 'ifmis'
+                      ? 'IFMIS Gross Payments (UGX)'
+                      : selectedSourceType === 'wht_sales'
+                      ? 'WHT Gross Supplies (UGX)'
+                      : `${activeMeta.shortLabel} Sales (UGX)`}
+                  </label>
+                  <input
+                    type="text"
+                    value={manualSales}
+                    onChange={(e) => setManualSales(e.target.value)}
+                    placeholder="e.g. 371215000"
+                    className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num"
+                  />
+                </div>
+              )}
+
+              {(activeMeta.tracksPurchases || selectedSourceType === 'vat_return') && (
+                <div>
+                  <label className="block font-medium text-slate-700">
+                    {activeMeta.shortLabel} Purchases / Expenses (UGX)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualPurchases}
+                    onChange={(e) => setManualPurchases(e.target.value)}
+                    placeholder="e.g. 280000000"
+                    className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-medium text-slate-700">
+                  Tax / VAT / WHT Amount (UGX, Optional)
+                </label>
+                <input
+                  type="text"
+                  value={manualTax}
+                  onChange={(e) => setManualTax(e.target.value)}
+                  placeholder="Optional"
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700">Period / Coverage</label>
+                <input
+                  type="text"
+                  value={manualCoverage}
+                  onChange={(e) => setManualCoverage(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700">Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={manualNotes}
+                  onChange={(e) => setManualNotes(e.target.value)}
+                  placeholder="e.g. Verified from eTax ledger"
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+              </div>
+
+              <div className="flex items-end sm:col-span-2 lg:col-span-3">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Save {activeMeta.shortLabel} Summary
+                </button>
+              </div>
+            </form>
+          )}
+
+          {statusMsg && (
+            <div
+              className={`border px-3.5 py-2.5 text-xs ${
+                statusMsg.type === 'ok'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-rose-200 bg-rose-50 text-rose-900'
+              }`}
+            >
+              {statusMsg.text}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sales & Claimed Expenses Variance Analysis Tables */}
+      {sortedReturns.length > 0 && (
+        <div className="space-y-4">
+          {varianceByYear.map((yr) => {
+            const ret = sortedReturns.find((r) => r.id === yr.returnId);
+            const days = ret
+              ? getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo)
+              : null;
+            const isShort = days !== null && days < 330;
+
+            return (
+              <div key={yr.returnId} className="border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-xs text-white">
+                  <div className="font-semibold">
+                    FY {yr.financialYear}
+                    {isShort ? ` (Short Period: ${days}d)` : ''} — Sales & Claimed Expenses Verification
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 font-mono-num text-[11px] text-slate-300">
+                    <span>P&L Sales: UGX {formatUgx(yr.plSales)}</span>
+                    <span>P&L Purchases: UGX {formatUgx(yr.plPurchases)}</span>
+                    <span>
+                      P&L Purchases + Non-Staff Exp.: UGX {formatUgx(yr.plTotalClaimedOutgoings)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                        <th className="px-3 py-2 font-semibold">Verification Area</th>
+                        <th className="px-3 py-2 font-semibold">External Source</th>
+                        <th className="px-3 py-2 text-right font-semibold">Return Baseline (UGX)</th>
+                        <th className="px-3 py-2 text-right font-semibold">External Total (UGX)</th>
+                        <th className="px-3 py-2 text-right font-semibold">Variance (UGX)</th>
+                        <th className="px-3 py-2 text-right font-semibold">Var %</th>
+                        <th className="px-3 py-2 font-semibold">Status</th>
+                        <th className="px-3 py-2 font-semibold">Audit Finding</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {[...yr.salesRows, ...yr.expenseRows].map((row) => (
+                        <tr key={row.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                            {row.domain}
+                          </td>
+                          <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
+                            {row.sourceLabel}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono-num text-slate-800">
+                            {row.returnAmount !== null ? formatUgx(row.returnAmount) : 'N/A'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono-num text-slate-900 font-medium">
+                            {row.externalAmount !== null ? formatUgx(row.externalAmount) : 'Not uploaded'}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-mono-num font-semibold ${
+                              row.status === 'FAILED'
+                                ? 'text-rose-700'
+                                : row.status === 'REVIEW'
+                                ? 'text-amber-700'
+                                : 'text-slate-800'
+                            }`}
+                          >
+                            {row.varianceAmount !== null ? formatSignedUgx(row.varianceAmount) : '—'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono-num text-slate-600">
+                            {row.variancePct !== null ? formatPercent(row.variancePct) : '—'}
+                          </td>
+                          <td className="px-3 py-2">{renderStatus(row.status)}</td>
+                          <td className="px-3 py-2 text-slate-700">{row.finding}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Uploaded Datasets Register */}
+      <div className="border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
+          Uploaded External & Third-Party Datasets ({externalRecords.length})
+        </div>
+        {externalRecords.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            No VAT, EFRIS, IFMIS, or WHT files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to quantify sales and expense variances.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
+                  <th className="px-3 py-2 font-semibold">Source Type</th>
+                  <th className="px-3 py-2 font-semibold">FY</th>
+                  <th className="px-3 py-2 font-semibold">File / Entry</th>
+                  <th className="px-3 py-2 text-right font-semibold">Sales / Receipts (UGX)</th>
+                  <th className="px-3 py-2 text-right font-semibold">Purchases / Expenses (UGX)</th>
+                  <th className="px-3 py-2 text-right font-semibold">Tax / WHT (UGX)</th>
+                  <th className="px-3 py-2 font-semibold">Coverage</th>
+                  <th className="px-3 py-2 text-right font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {externalRecords.map((rec) => (
+                  <tr key={rec.id} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
+                      {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
+                    </td>
+                    <td className="px-3 py-2 font-mono">{rec.financialYear}</td>
+                    <td className="px-3 py-2 text-slate-700">
+                      <div>{rec.fileName}</div>
+                      {rec.notes && <div className="text-[11px] text-slate-500">{rec.notes}</div>}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-slate-600">{rec.periodCoverage}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onDeleteExternalRecord(rec.id)}
+                        className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

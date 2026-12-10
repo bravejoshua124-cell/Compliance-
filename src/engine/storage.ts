@@ -242,6 +242,49 @@ export function updateContinuityNoteState(
   });
 }
 
+export function upsertExternalRecordsIntoWorkspace(
+  workspaces: TaxpayerWorkspace[],
+  workspaceId: string,
+  incoming: import('../types/ura').ExternalSummaryRecord[]
+): TaxpayerWorkspace[] {
+  return workspaces.map((ws) => {
+    if (ws.id !== workspaceId) return ws;
+    const existing = [...(ws.externalRecords || [])];
+    for (const rec of incoming) {
+      // Deduplicate identical fileName + sourceType + financialYear (or manual entry for same sourceType + FY)
+      const idx = existing.findIndex((e) =>
+        rec.entryMode === 'manual_entry'
+          ? e.sourceType === rec.sourceType &&
+            e.financialYear === rec.financialYear &&
+            e.entryMode === 'manual_entry'
+          : e.sourceType === rec.sourceType &&
+            e.financialYear === rec.financialYear &&
+            e.fileName === rec.fileName
+      );
+      if (idx >= 0) {
+        existing[idx] = rec;
+      } else {
+        existing.push(rec);
+      }
+    }
+    return { ...ws, externalRecords: existing };
+  });
+}
+
+export function deleteExternalRecordFromWorkspace(
+  workspaces: TaxpayerWorkspace[],
+  workspaceId: string,
+  recordId: string
+): TaxpayerWorkspace[] {
+  return workspaces.map((ws) => {
+    if (ws.id !== workspaceId) return ws;
+    return {
+      ...ws,
+      externalRecords: (ws.externalRecords || []).filter((r) => r.id !== recordId),
+    };
+  });
+}
+
 export async function loadSampleUraReturns(): Promise<ParsedReturn[]> {
   const sampleFiles = [
     {
