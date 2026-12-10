@@ -10,6 +10,6 @@ export interface ExternalTransaction {
 export interface ExternalDataset {
   id: string; source: ExternalSourceType; fileName: string; importedAt: string;
   rowCount: number; warnings: string[]; transactions: ExternalTransaction[];
-  rawHeaders: string[];
+  rawHeaders: string[];\n  rawRows: Array<Record<string,string>>;
 }
 export interface ExternalDataWorkspace { datasets: ExternalDataset[]; }
