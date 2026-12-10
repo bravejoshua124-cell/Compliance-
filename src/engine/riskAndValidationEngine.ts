@@ -2554,21 +2554,15 @@ function parseExternalDmy(value: string | null): number | null {
  * Reconciles WHT third-party payment lines to EFRIS sales lines.
  * A match is an investigation aid only: payment and invoice dates/bases may differ.
  */
-export function buildExternalTransactionReconciliation(
-  externalRecords: ExternalSummaryRecord[] = [],
-  dateWindowDays = 180,
-  amountTolerancePct = 2,
-  absoluteTolerance = 5000
-): { efrisCount: number; whtCount: number; matchedCount: number; unmatchedCount: number; rows: ExternalTransactionMatchRow[]; truncated: boolean } {
-  const efris = externalRecords
-    .filter((record) => record.sourceType === 'efris_sales')
-    .flatMap((record) => record.transactionRows || []);
-  const wht = externalRecords
-    .filter((record) => record.sourceType === 'wht_sales')
-    .flatMap((record) => record.transactionRows || []);
+function matchExternalTransactions(
+  efris: import('../types/ura').ExternalTransactionRecord[],
+  payments: import('../types/ura').ExternalTransactionRecord[],
+  dateWindowDays: number,
+  amountTolerancePct: number,
+  absoluteTolerance: number
+): ExternalTransactionMatchRow[] {
   const usedInvoices = new Set<string>();
-
-  const rows = wht.map((payment): ExternalTransactionMatchRow => {
+  return payments.map((payment): ExternalTransactionMatchRow => {
     const sameParty = efris.filter((invoice) =>
       Boolean(payment.taxpayerTin && payment.counterpartyTin) &&
       invoice.taxpayerTin === payment.taxpayerTin &&
@@ -2603,16 +2597,60 @@ export function buildExternalTransactionReconciliation(
       : sameParty.length > 0
       ? 'Timing difference – review'
       : 'Unmatched – no same-party EFRIS invoice';
-
     return { id: payment.id, payment, invoice: selected, status, amountDifference };
   });
+}
+
+/**
+ * Reconciles third-party WHT lines against EFRIS sales and purchase invoices.
+ * A match is an investigation aid only: payment and invoice dates/bases may differ.
+ */
+export function buildExternalTransactionReconciliation(
+  externalRecords: ExternalSummaryRecord[] = [],
+  dateWindowDays = 180,
+  amountTolerancePct = 2,
+  absoluteTolerance = 5000
+): {
+  efrisCount: number;
+  whtCount: number;
+  matchedCount: number;
+  unmatchedCount: number;
+  rows: ExternalTransactionMatchRow[];
+  efrisPurchaseCount: number;
+  whtPurchaseCount: number;
+  purchaseMatchedCount: number;
+  purchaseUnmatchedCount: number;
+  purchaseRows: ExternalTransactionMatchRow[];
+  truncated: boolean;
+} {
+  const allRecords = externalRecords;
+  const efrisSales = allRecords
+    .filter((record) => record.sourceType === 'efris_sales')
+    .flatMap((record) => record.transactionRows || []);
+  const whtSales = allRecords
+    .filter((record) => record.sourceType === 'wht_sales')
+    .flatMap((record) => record.transactionRows || []);
+  const efrisPurchases = allRecords
+    .filter((record) => record.sourceType === 'efris_purchases')
+    .flatMap((record) => record.transactionRows || []);
+  const whtPurchases = allRecords
+    .filter((record) => record.sourceType === 'wht_purchases')
+    .flatMap((record) => record.transactionRows || []);
+
+  const rows = matchExternalTransactions(efrisSales, whtSales, dateWindowDays, amountTolerancePct, absoluteTolerance);
+  const purchaseRows = matchExternalTransactions(efrisPurchases, whtPurchases, dateWindowDays, amountTolerancePct, absoluteTolerance);
 
   return {
-    efrisCount: efris.length,
-    whtCount: wht.length,
+    efrisCount: efrisSales.length,
+    whtCount: whtSales.length,
     matchedCount: rows.filter((row) => row.invoice !== null).length,
     unmatchedCount: rows.filter((row) => row.status === 'Unmatched – no same-party EFRIS invoice').length,
     rows,
-    truncated: externalRecords.some((record) => record.transactionRowsTruncated === true),
+    efrisPurchaseCount: efrisPurchases.length,
+    whtPurchaseCount: whtPurchases.length,
+    purchaseMatchedCount: purchaseRows.filter((row) => row.invoice !== null).length,
+    purchaseUnmatchedCount: purchaseRows.filter((row) => row.status === 'Unmatched – no same-party EFRIS invoice').length,
+    purchaseRows,
+    truncated: allRecords.some((record) => record.transactionRowsTruncated === true),
   };
 }
