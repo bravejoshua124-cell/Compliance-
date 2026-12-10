@@ -30,6 +30,14 @@ test('WHT import retains supplier and payer TIN roles, dates, amounts and return
   const records = buildExternalRecordsFromSheet({
     fileName: 'wht-third-party.xlsx',
     sourceType: 'wht_sales',
+    mapping: {
+      fyCol: 'Fiscal Year', dateCol: 'Payment Date', salesCol: 'Amount Paid',
+      purchasesCol: '', taxCol: 'Tax Deducted', counterpartyCol: 'Taxpayer Name',
+      refCol: '', taxpayerTinCol: 'Supplier Identification Number', taxpayerNameCol: 'Supplier Name',
+      counterpartyTinCol: 'Taxpayer Identification Number', taxRateCol: 'Tax Rate',
+      taxRemittedCol: 'Tax Remitted', descriptionCol: 'Payment Nature Description',
+      returnNumberCol: 'Return Number', grossUpWhtSalesAt6Pct: false,
+    },
     sheet: { sheetName: 'WHT', headers: whtHeaders, rows: [whtRow], suggestedMapping: {
       fyCol: 'Fiscal Year', dateCol: 'Payment Date', salesCol: 'Amount Paid',
       purchasesCol: '', taxCol: 'Tax Deducted', counterpartyCol: 'Taxpayer Name',
