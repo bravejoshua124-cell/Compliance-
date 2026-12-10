@@ -216,7 +216,12 @@ function findBestHeaderCol(headers: string[], patterns: RegExp[]): string {
 
 function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: string[]): ExternalSourceType {
   const combined = `${fileName} ${sheetName} ${headers.join(' ')}`.toLowerCase();
-  if (/\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
+  const hasWhtSource = /wht|withhold/i.test(fileName) ||
+    (/tax\s*deducted/i.test(combined) && /tax\s*rate/i.test(combined) && /supplier\s*identification\s*number/i.test(combined));
+  if (hasWhtSource) {
+    return /purchase|payables|supplier\s*payments/i.test(fileName) ? 'wht_purchases' : 'wht_sales';
+  }
+  if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
@@ -280,11 +285,10 @@ function suggestMappingForHeaders(
     /revenue/i,
     /government\s*payment/i,
     /gross\s*payment/i,
-    /amount\s*paid/i,
     /gross\s*amount/i,
     /sales/i,
     ...(sourceType === 'ifmis' || sourceType === 'efris_sales' || sourceType === 'wht_sales'
-      ? [/net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      ? [/amount\s*paid/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
       : []),
   ]);
   const purchasesCol = findBestHeaderCol(headers, [
@@ -298,7 +302,7 @@ function suggestMappingForHeaders(
     /expense/i,
     /claimed\s*cost/i,
     ...(sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
-      ? [/gross\s*amount/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      ? [/amount\s*paid/i, /gross\s*amount/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
       : []),
   ]);
   const taxCol = findBestHeaderCol(headers, [

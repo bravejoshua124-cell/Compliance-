@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExternalRecordsFromSheet } from '../src/engine/externalDataParser.ts';
+import { buildExternalRecordsFromSheet, inspectExternalFile } from '../src/engine/externalDataParser.ts';
 import { buildExternalTransactionReconciliation } from '../src/engine/riskAndValidationEngine.ts';
 
 const whtHeaders = [
@@ -105,4 +105,46 @@ test('same-party WHT payments without a nearby invoice remain timing differences
   const result = buildExternalTransactionReconciliation(records);
   assert.equal(result.rows[0].status, 'Timing difference – review');
   assert.equal(result.unmatchedCount, 0);
+});
+
+test('WHT supplier payments are matched against EFRIS purchases using taxpayer and supplier TIN roles', () => {
+  const efrisPurchase = {
+    id: 'efris-purchase-1', sourceType: 'efris_purchases', financialYear: '2024/25',
+    transactionDate: '20/06/2025', taxpayerTin: '1000507394', taxpayerName: 'ISINGIRO DISTRICT LOCAL GOVERNMENT',
+    counterpartyTin: '1000358204', counterpartyName: 'BLOCK TECHNICAL SERVICES LTD',
+    reference: 'PUR-FDN-1', amount: 46107016, netAmount: 46107016, grossAmount: 54406278.88,
+    taxAmount: 8299262.88, taxRate: null, taxDeducted: null, taxRemitted: null,
+    description: 'Building works', sourceFile: 'efris-purchases.xlsx', sourceRow: 2,
+  };
+  const whtPurchase = {
+    id: 'wht-purchase-1', sourceType: 'wht_purchases', financialYear: '2024/25',
+    transactionDate: '30/06/2025', taxpayerTin: '1000507394', taxpayerName: 'ISINGIRO DISTRICT LOCAL GOVERNMENT',
+    counterpartyTin: '1000358204', counterpartyName: 'BLOCK TECHNICAL SERVICES LTD',
+    reference: '', returnNumber: 'PSOL26025491880', amount: 46107016, netAmount: null,
+    grossAmount: 46107016, taxAmount: 2766420.96, taxRate: 6, taxDeducted: 2766420.96,
+    taxRemitted: 2766420.96, description: 'Supplies and Government Payment',
+    sourceFile: 'wht-purchases.xlsx', sourceRow: 2,
+  };
+  const records = [
+    { id: 'ep', sourceType: 'efris_purchases', financialYear: '2024/25', fileName: 'efris-purchases.xlsx', uploadedAt: '', entryMode: 'file_upload', salesAmount: null, purchasesAmount: 46107016, taxAmount: 8299262.88, recordCount: 1, periodCoverage: 'June', transactionRows: [efrisPurchase] },
+    { id: 'wp', sourceType: 'wht_purchases', financialYear: '2024/25', fileName: 'wht-purchases.xlsx', uploadedAt: '', entryMode: 'file_upload', salesAmount: null, purchasesAmount: 46107016, taxAmount: 2766420.96, recordCount: 1, periodCoverage: 'June', transactionRows: [whtPurchase] },
+  ];
+  const result = buildExternalTransactionReconciliation(records);
+  assert.equal(result.purchaseMatchedCount, 1);
+  assert.equal(result.purchaseUnmatchedCount, 0);
+  assert.equal(result.purchaseRows[0].invoice?.reference, 'PUR-FDN-1');
+});
+
+test('WHT purchase CSV is classified as purchases and Amount Paid is not mapped as sales', async () => {
+  const csv = [
+    'Supplier Identification Number,Supplier Name,Taxpayer Identification Number,Taxpayer Name,Tax Rate,Payment Date,Amount Paid,Tax Deducted,Tax Remitted,Fiscal Year,Return Number',
+    '1000358204,BLOCK TECHNICAL SERVICES LTD,1000507394,ISINGIRO DISTRICT LOCAL GOVERNMENT,6,30/06/2025 00:00,46107016,2766420.96,2766420.96,2024-25,PSOL26025491880',
+  ].join('\n');
+  const file = new File([csv], 'wht-purchases.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  assert.equal(inspected.suggestedSourceType, 'wht_purchases');
+  assert.equal(inspected.sheets[0].suggestedMapping.salesCol, '');
+  assert.equal(inspected.sheets[0].suggestedMapping.purchasesCol, 'Amount Paid');
+  assert.equal(inspected.sheets[0].suggestedMapping.taxpayerTinCol, 'Taxpayer Identification Number');
+  assert.equal(inspected.sheets[0].suggestedMapping.counterpartyTinCol, 'Supplier Identification Number');
 });
