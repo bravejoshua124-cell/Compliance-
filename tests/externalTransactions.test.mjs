@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExternalRecordsFromSheet } from '../src/engine/externalDataParser.ts';
+import { buildExternalRecordsFromSheet, inspectExternalFile } from '../src/engine/externalDataParser.ts';
 import { buildExternalTransactionReconciliation } from '../src/engine/riskAndValidationEngine.ts';
 
 const whtHeaders = [
@@ -133,4 +133,18 @@ test('WHT supplier payments are matched against EFRIS purchases using taxpayer a
   assert.equal(result.purchaseMatchedCount, 1);
   assert.equal(result.purchaseUnmatchedCount, 0);
   assert.equal(result.purchaseRows[0].invoice?.reference, 'PUR-FDN-1');
+});
+
+test('WHT purchase CSV is classified as purchases and Amount Paid is not mapped as sales', async () => {
+  const csv = [
+    'Supplier Identification Number,Supplier Name,Taxpayer Identification Number,Taxpayer Name,Tax Rate,Payment Date,Amount Paid,Tax Deducted,Tax Remitted,Fiscal Year,Return Number',
+    '1000358204,BLOCK TECHNICAL SERVICES LTD,1000507394,ISINGIRO DISTRICT LOCAL GOVERNMENT,6,30/06/2025 00:00,46107016,2766420.96,2766420.96,2024-25,PSOL26025491880',
+  ].join('\\n');
+  const file = new File([csv], 'wht-purchases.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  assert.equal(inspected.suggestedSourceType, 'wht_purchases');
+  assert.equal(inspected.sheets[0].suggestedMapping.salesCol, '');
+  assert.equal(inspected.sheets[0].suggestedMapping.purchasesCol, 'Amount Paid');
+  assert.equal(inspected.sheets[0].suggestedMapping.taxpayerTinCol, 'Taxpayer Identification Number');
+  assert.equal(inspected.sheets[0].suggestedMapping.counterpartyTinCol, 'Supplier Identification Number');
 });
