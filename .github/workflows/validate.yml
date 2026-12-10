@@ -48,5 +48,6 @@ jobs:
           path: |
             test-results/
             playwright-report/
+            bun.lock
           if-no-files-found: ignore
           retention-days: 7
