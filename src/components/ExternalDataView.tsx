@@ -919,7 +919,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
                       <td className="px-3 py-2">{row.payment.taxpayerTin || 'TIN missing'}</td>
                       <td className="px-3 py-2">{row.payment.counterpartyName || row.payment.counterpartyTin || '—'}</td>
-                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount ?? row.payment.amount !== null ? formatUgx(row.payment.grossAmount ?? row.payment.amount) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
                       <td className="px-3 py-2">{row.status}</td>
