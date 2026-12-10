@@ -93,7 +93,7 @@ const NAV_ITEMS: Array<{
   { id: 'wear-tear', label: 'Wear & Tear', icon: Wrench },
   { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
   { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
-  { id: 'risk-analysis', label: 'Tax Risk Indicators', icon: AlertTriangle },
+  { id: 'risk-analysis', label: 'Findings & Officer Review', icon: AlertTriangle },
   { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
 ];
 
@@ -305,7 +305,13 @@ export default function App() {
         'risk_review',
         activeWorkspace.tin,
         activeWorkspace.name,
-        `Risk indicator ${review.reviewed ? 'marked reviewed' : 'updated'}${review.comment ? `: ${review.comment}` : ''}.`
+        `Examination finding ${review.reviewed ? 'reviewed' : 'updated'}. ${[
+          review.comment ? `Verification: ${review.comment}` : '',
+          review.documentsRequested ? `Documents requested: ${review.documentsRequested}` : '',
+          review.taxpayerExplanation ? `Taxpayer response: ${review.taxpayerExplanation}` : '',
+          review.officerConclusion ? `Conclusion: ${review.officerConclusion}` : '',
+          review.actionTaken ? `Action: ${review.actionTaken}` : '',
+        ].filter(Boolean).join(' | ')}`
       ),
     ]);
   };

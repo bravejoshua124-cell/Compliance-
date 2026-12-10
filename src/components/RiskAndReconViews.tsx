@@ -45,6 +45,9 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftComment, setDraftComment] = useState('');
   const [draftAction, setDraftAction] = useState('');
+  const [draftDocuments, setDraftDocuments] = useState('');
+  const [draftTaxpayerExplanation, setDraftTaxpayerExplanation] = useState('');
+  const [draftConclusion, setDraftConclusion] = useState('');
 
   const filtered = useMemo(() => {
     return risks.filter((r) => {
@@ -69,14 +72,16 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
     setEditingId(r.id);
     setDraftComment(existing?.comment || '');
     setDraftAction(existing?.actionTaken || '');
+    setDraftDocuments(existing?.documentsRequested || '');
+    setDraftTaxpayerExplanation(existing?.taxpayerExplanation || '');
+    setDraftConclusion(existing?.officerConclusion || '');
   };
 
   return (
     <div className="space-y-4">
       <div className="border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
-        <span className="font-semibold text-slate-900">Preliminary Risk Indicators:</span>{' '}
-        Automated analytical signals for tax officer verification against supporting schedules and
-        invoices.
+        <span className="font-semibold text-slate-900">Officer Findings Register:</span>{' '}
+        Automated risk indicators are preliminary examination leads. Record evidence requested, taxpayer explanations, officer conclusions and follow-up actions before closing an issue.
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white px-4 py-3">
@@ -189,10 +194,13 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <div className="text-xs text-slate-600">
-                  {rev?.comment || rev?.actionTaken ? (
+                  {rev?.comment || rev?.actionTaken || rev?.documentsRequested || rev?.taxpayerExplanation || rev?.officerConclusion ? (
                     <span>
                       <strong className="text-slate-800">Officer Note:</strong>{' '}
                       {rev.comment || 'No comment'}{' '}
+                      {rev.documentsRequested ? `| Documents requested: ${rev.documentsRequested}` : ''}
+                      {rev.taxpayerExplanation ? `| Taxpayer response: ${rev.taxpayerExplanation}` : ''}
+                      {rev.officerConclusion ? `| Officer conclusion: ${rev.officerConclusion}` : ''}
                       {rev.actionTaken ? `| Action: ${rev.actionTaken}` : ''}
                     </span>
                   ) : (
@@ -209,6 +217,9 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
                         reviewed: !rev?.reviewed,
                         comment: rev?.comment || '',
                         actionTaken: rev?.actionTaken || '',
+                        documentsRequested: rev?.documentsRequested || '',
+                        taxpayerExplanation: rev?.taxpayerExplanation || '',
+                        officerConclusion: rev?.officerConclusion || '',
                         reviewedAt: new Date().toISOString(),
                       })
                     }
@@ -231,49 +242,45 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
               </div>
 
               {isEditing && (
-                <div className="mt-3 grid grid-cols-1 gap-3 border-t border-slate-200 bg-slate-50 p-3 md:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Officer Verification Comment
-                    </label>
-                    <input
-                      type="text"
-                      value={draftComment}
-                      onChange={(e) => setDraftComment(e.target.value)}
-                      placeholder="e.g., Confirmed against audited financial statements..."
-                      className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Action Taken / Requested
-                    </label>
-                    <div className="mt-1 flex gap-2">
-                      <input
-                        type="text"
-                        value={draftAction}
-                        onChange={(e) => setDraftAction(e.target.value)}
-                        placeholder="e.g., Requested stock valuation schedule"
-                        className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSaveReview({
-                            riskId: r.id,
-                            reviewed: true,
-                            comment: draftComment.trim(),
-                            actionTaken: draftAction.trim(),
-                            reviewedAt: new Date().toISOString(),
-                          });
-                          setEditingId(null);
-                        }}
-                        className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        Save
-                      </button>
+                <div className="mt-3 space-y-3 border-t border-slate-200 bg-slate-50 p-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Officer Verification Comment</label>
+                      <textarea rows={2} value={draftComment} onChange={(e) => setDraftComment(e.target.value)} placeholder="Record the checks performed and evidence examined." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
                     </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Documents / Information Requested</label>
+                      <textarea rows={2} value={draftDocuments} onChange={(e) => setDraftDocuments(e.target.value)} placeholder="List the schedules, invoices, contracts or explanations requested." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Taxpayer Explanation / Response</label>
+                      <textarea rows={2} value={draftTaxpayerExplanation} onChange={(e) => setDraftTaxpayerExplanation(e.target.value)} placeholder="Summarise the taxpayer's response and any evidence provided." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Officer Conclusion</label>
+                      <textarea rows={2} value={draftConclusion} onChange={(e) => setDraftConclusion(e.target.value)} placeholder="State whether the issue is resolved, remains open, or requires further verification." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Action Taken / Next Action</label>
+                      <textarea rows={2} value={draftAction} onChange={(e) => setDraftAction(e.target.value)} placeholder="Record the action taken, referral or proposed follow-up." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button type="button" onClick={() => {
+                      onSaveReview({
+                        riskId: r.id,
+                        reviewed: true,
+                        comment: draftComment.trim(),
+                        actionTaken: draftAction.trim(),
+                        documentsRequested: draftDocuments.trim(),
+                        taxpayerExplanation: draftTaxpayerExplanation.trim(),
+                        officerConclusion: draftConclusion.trim(),
+                        reviewedAt: new Date().toISOString(),
+                      });
+                      setEditingId(null);
+                    }} className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap">
+                      <Save className="h-3.5 w-3.5" /> Save Examination Note
+                    </button>
                   </div>
                 </div>
               )}
