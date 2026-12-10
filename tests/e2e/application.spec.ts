@@ -32,7 +32,8 @@ test.describe('URA analysis application', () => {
       buffer: Buffer.from('<!doctype html><html><head><title>Synthetic URA Return</title></head><body><p>Test fixture only</p></body></html>'),
     });
 
-    await expect(page.getByText(/Extracted synthetic-ura-return\.html|synthetic-ura-return\.html: Extraction failed/i)).toBeVisible();
+    await expect(page.locator('main').getByRole('heading', { name: 'Unknown Taxpayer' })).toBeVisible();
+    await expect(page.locator('main').getByText(/1 Financial Year/)).toBeVisible();
     await page.screenshot({ path: 'test-results/upload-results-desktop.png', fullPage: true });
   });
 
