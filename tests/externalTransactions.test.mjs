@@ -33,7 +33,7 @@ test('WHT import retains supplier and payer TIN roles, dates, amounts and return
     sheet: { sheetName: 'WHT', headers: whtHeaders, rows: [whtRow], suggestedMapping: {
       fyCol: 'Fiscal Year', dateCol: 'Payment Date', salesCol: 'Amount Paid',
       purchasesCol: '', taxCol: 'Tax Deducted', counterpartyCol: 'Taxpayer Name',
-      refCol: '', taxpayerTinCol: 'Supplier Identification Number',
+      refCol: '', taxpayerTinCol: 'Supplier Identification Number', taxpayerNameCol: 'Supplier Name',
       counterpartyTinCol: 'Taxpayer Identification Number', taxRateCol: 'Tax Rate',
       taxRemittedCol: 'Tax Remitted', descriptionCol: 'Payment Nature Description',
       returnNumberCol: 'Return Number', grossUpWhtSalesAt6Pct: false,
@@ -77,7 +77,7 @@ test('transaction reconciliation matches WHT payment to same-party EFRIS invoice
   const result = buildExternalTransactionReconciliation(records);
   assert.equal(result.matchedCount, 1);
   assert.equal(result.unmatchedCount, 0);
-  assert.equal(result.rows[0].status, 'Matched – amount and party');
+  assert.equal(result.rows[0].status, 'Possible match – amount, party and date');
   assert.equal(result.rows[0].invoice?.reference, 'FDN-1');
 });
 
