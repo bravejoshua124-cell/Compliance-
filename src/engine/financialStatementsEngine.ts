@@ -456,17 +456,17 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       // Investing: check Schedule 2 Part 3 additions & disposals if present
       const s2Add = cv('addDurInitAllowTotal');
       const s2Disp = cv('dispDurYearTotal');
-      const hasS2Add = s2Add !== null && s2Add !== 0;
-      const hasS2Disp = s2Disp !== null && s2Disp !== 0;
+      const hasS2Add = s2Add !== null;
+      const hasS2Disp = s2Disp !== null;
       lines.push({
         id: 'cf_inv_s2_add',
         section: 'Investing Activities',
         label: 'Purchase of Property, Plant & Equipment (per Schedule 2 Additions)',
         amount: hasS2Add ? Number((-s2Add!).toFixed(2)) : null,
-        basis: hasS2Add ? 'Estimated' : 'Requires supporting information',
+        basis: hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
         assumptionNote: hasS2Add
           ? 'Sch. 2 additions; cash settlement unverified'
-          : 'Prior BS unavailable; no Sch. 2 additions',
+          : 'Prior BS unavailable; Schedule 2 additions not extracted',
       });
       if (hasS2Disp) {
         lines.push({
@@ -478,7 +478,10 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
           assumptionNote: 'Sch. 2 disposals',
         });
       }
-      netInvestingCashFlow = hasS2Add ? Number((-(s2Add ?? 0) + (s2Disp ?? 0)).toFixed(2)) : null;
+      netInvestingCashFlow =
+        hasS2Add && hasS2Disp
+          ? Number((-s2Add! + s2Disp!).toFixed(2))
+          : null;
       lines.push({
         id: 'cf_net_inv',
         section: 'Investing Activities',
@@ -504,12 +507,9 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         id: 'cf_fin_div',
         section: 'Financing Activities',
         label: 'Dividends Paid',
-        amount: divPaid !== null && divPaid === 0 ? 0 : null,
-        basis: divPaid === 0 ? 'Reported' : 'Requires supporting information',
-        assumptionNote:
-          divPaid === 0
-            ? 'Zero dividends reported'
-            : 'Cash dividends unconfirmed',
+        amount: null,
+        basis: 'Requires supporting information',
+        assumptionNote: 'Proposed dividend is not evidence of cash dividends paid; opening and closing dividend provisions are required.',
       });
       lines.push({
         id: 'cf_net_fin',
@@ -656,7 +656,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       basis: dPay !== null ? 'Calculated' : 'Not available',
       assumptionNote: `BS Creditors: ${formatUgx(payPrev)} → ${formatUgx(payCurr)}`,
     });
-    if (dOcl !== 0) {
+    if (dOcl !== null && dOcl !== 0) {
       lines.push({
         id: 'cf_wc_ocl',
         section: 'Operating Activities',
@@ -765,7 +765,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         ppeBasis = 'Estimated';
         ppeNote = `Sch. 2 additions (${formatUgx(s2Add)}); BS PPE change ${formatUgx(grossFaDelta)} — cash settlement unverified`;
         warnings.push('PPE additions unverified for cash settlement');
-      } else if (s2Add === 0 && s2Disp !== null) {
+      } else if (s2Add === 0 && s2Disp === 0) {
         ppeAdditionsCash = Number((-grossFaDelta).toFixed(2));
         ppeBasis = 'Estimated';
         ppeNote = `BS Gross PPE delta (${formatUgx(grossFaPrev)} → ${formatUgx(grossFaCurr)})`;
@@ -897,7 +897,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     if (cashVariance !== null && Math.abs(cashVariance) > 1) {
       warnings.push(
         `Cash variance: UGX ${formatUgx(cashVariance)}${
-          taxPaidCash === null && plTaxExp > 0 ? ' (matches unconfirmed P&L tax)' : ''
+          taxPaidCash === null && plTaxExp !== null && plTaxExp > 0 ? ' (matches unconfirmed P&L tax)' : ''
         }`
       );
     }
