@@ -80,6 +80,7 @@ export interface ColumnMappingConfig {
   taxRateCol: string;
   taxRemittedCol: string;
   descriptionCol: string;
+  returnNumberCol: string;
   grossUpWhtSalesAt6Pct: boolean;
 }
 
@@ -336,6 +337,7 @@ function suggestMappingForHeaders(
   const taxRateCol = findBestHeaderCol(headers, [/^tax\s*rate$/i, /wht\s*rate/i, /withholding\s*rate/i]);
   const taxRemittedCol = findBestHeaderCol(headers, [/tax\s*remitted/i, /amount\s*remitted/i]);
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
+  const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
 
   return {
     fyCol,
@@ -350,6 +352,7 @@ function suggestMappingForHeaders(
     taxRateCol,
     taxRemittedCol,
     descriptionCol,
+    returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
   };
 }
@@ -632,7 +635,7 @@ export function buildExternalRecordsFromSheet(params: {
     }
   >();
 
-  for (const row of sheet.rows) {
+  for (const [rowIndex, row] of sheet.rows.entries()) {
     const fy =
       overrideFinancialYear !== 'AUTO'
         ? overrideFinancialYear
@@ -735,6 +738,7 @@ export function buildExternalRecordsFromSheet(params: {
         counterpartyTin: counterpartyTinCol ? String(row[counterpartyTinCol] ?? '').trim() : '',
         counterpartyName,
         reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
+        returnNumber: mapping.returnNumberCol ? String(row[mapping.returnNumberCol] ?? '').trim() : '',
         amount: sourceAmount,
         netAmount: sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
         grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
@@ -746,7 +750,7 @@ export function buildExternalRecordsFromSheet(params: {
         taxRemitted: remitted,
         description: mapping.descriptionCol ? String(row[mapping.descriptionCol] ?? '').trim() : '',
         sourceFile: fileName,
-        sourceRow: sheet.rows.indexOf(row) + 2,
+        sourceRow: rowIndex + 2,
       });
     } else {
       grp.transactionsTruncated = true;
