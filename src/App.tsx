@@ -17,6 +17,7 @@ import {
   Menu,
   X,
   Download,
+  FileText,
 } from 'lucide-react';
 import type {
   AppView,
@@ -75,6 +76,7 @@ import {
 } from './components/UploadAndProfileViews';
 import { ExternalDataView } from './components/ExternalDataView';
 import { SourceTraceDrawer } from './components/SourceTraceDrawer';
+import { ExaminationReportView } from './components/ExaminationReportView';
 
 const NAV_ITEMS: Array<{
   id: AppView;
@@ -94,6 +96,7 @@ const NAV_ITEMS: Array<{
   { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
   { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
   { id: 'risk-analysis', label: 'Findings & Officer Review', icon: AlertTriangle },
+  { id: 'examination-report', label: 'Examination Working Paper', icon: FileText },
   { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
 ];
 
@@ -692,6 +695,17 @@ export default function App() {
               cashFlows={cashFlowStatements}
               displayMode={displayMode}
               onOpenExternalUpload={() => setActiveView('external-data')}
+            />
+          )}
+
+          {activeView === 'examination-report' && (
+            <ExaminationReportView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              risks={risks}
+              riskReviews={activeWorkspace?.riskReviews || {}}
+              reconChecks={reconChecks}
+              openingClosingChecks={openingClosingChecks}
             />
           )}
 
