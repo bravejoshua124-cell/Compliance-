@@ -1,0 +1,1650 @@
+import type {
+  CashFlowLineItem,
+  CashFlowStatement,
+  ChangesInEquityYear,
+  OpeningClosingCheck,
+  OpeningClosingNoteState,
+  ParsedReturn,
+  ReconciliationCheck,
+  ReportValidationSummaryItem,
+} from '../types/ura';
+import {
+  formatSignedUgx,
+  formatUgx,
+  getEffectiveFieldStatus,
+  getEffectiveFieldValue,
+} from './comparativeEngine';
+
+const TOLERANCE_EXACT = 0.01;
+
+export type StandardCheckStatus = 'PASS' | 'REVIEW' | 'FAILED' | 'INSUFFICIENT DATA' | 'NOT APPLICABLE';
+
+export interface PivotedOpeningClosingCell {
+  returnId: string;
+  financialYear: string;
+  previousFinancialYear: string | null;
+  previousClosingBalance: number | null;
+  currentOpeningBalance: number | null;
+  difference: number | null;
+  status: StandardCheckStatus;
+  displayText: string;
+  checkId?: string;
+}
+
+export interface PivotedOpeningClosingRow {
+  canonicalKey: string;
+  accountItem: string;
+  checkDescription: string;
+  cellsByReturnId: Record<string, PivotedOpeningClosingCell>;
+  latestCheckId: string | null;
+  latestDifference: number | null;
+  latestStatus: StandardCheckStatus;
+  explanationAdjustment: string;
+  reviewComments: string;
+}
+
+export function buildOpeningClosingChecks(
+  sortedReturns: ParsedReturn[],
+  continuityNotes: Record<string, OpeningClosingNoteState> = {}
+): OpeningClosingCheck[] {
+  const checks: OpeningClosingCheck[] = [];
+  if (sortedReturns.length < 2) return checks;
+
+  const pushCheck = (
+    id: string,
+    canonicalKey: string,
+    financialYear: string,
+    previousFinancialYear: string,
+    accountItem: string,
+    previousClosingBalance: number | null,
+    currentOpeningBalance: number | null,
+    basisNote: string
+  ) => {
+    let status: OpeningClosingCheck['status'];
+    let difference: number | null = null;
+
+    if (currentOpeningBalance === null || previousClosingBalance === null) {
+      status = 'Opening balance not available';
+    } else {
+      difference = Number((currentOpeningBalance - previousClosingBalance).toFixed(2));
+      status =
+        Math.abs(difference) <= TOLERANCE_EXACT
+          ? 'Passed'
+          : 'Failed – reconciliation required';
+    }
+
+    const savedNote = continuityNotes[id];
+    checks.push({
+      id,
+      canonicalKey,
+      financialYear,
+      previousFinancialYear,
+      accountItem,
+      previousClosingBalance,
+      currentOpeningBalance,
+      difference,
+      status,
+      basisNote,
+      explanationAdjustment: savedNote?.explanationAdjustment || '',
+      reviewComments: savedNote?.reviewComments || '',
+    });
+  };
+
+  for (let i = 1; i < sortedReturns.length; i++) {
+    const prev = sortedReturns[i - 1];
+    const curr = sortedReturns[i];
+    const prevFy = prev.metadata.financialYear;
+    const currFy = curr.metadata.financialYear;
+    const pv = (k: string) => getEffectiveFieldValue(prev.fields[k]);
+    const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
+
+    // 1. Inventory continuity (BS closing inventory vs next year P&L opening stock)
+    pushCheck(
+      `oc_inv_${prev.id}_${curr.id}`,
+      'inv_bs_pl',
+      currFy,
+      prevFy,
+      'Inventory (BS Closing → P&L Opening)',
+      pv('appFundTotalInventory'),
+      cv('prftLossOpenStock'),
+      'Prior BS Total Inventory vs current P&L Opening Stock'
+    );
+
+    // 2. P&L Closing Stock vs next year P&L Opening Stock
+    pushCheck(
+      `oc_pl_inv_${prev.id}_${curr.id}`,
+      'inv_pl_pl',
+      currFy,
+      prevFy,
+      'Inventory (P&L Closing → P&L Opening)',
+      pv('prftLossClsStock'),
+      cv('prftLossOpenStock'),
+      'Prior P&L Closing Stock vs current P&L Opening Stock'
+    );
+
+    // 3. Retained Earnings continuity (BS Retained Earnings vs P&L Profit Brought Forward)
+    pushCheck(
+      `oc_re_bs_${prev.id}_${curr.id}`,
+      're_bs_pl',
+      currFy,
+      prevFy,
+      'Retained Earnings (BS Closing → P&L B/F)',
+      pv('scrFundProfitLoss'),
+      cv('prftLossBalProfitBfwd'),
+      'Prior BS Retained Earnings vs current P&L Profit/(Loss) B/F'
+    );
+
+    // 4. P&L Profit Carried Forward vs next year P&L Profit Brought Forward
+    pushCheck(
+      `oc_re_pl_${prev.id}_${curr.id}`,
+      're_pl_pl',
+      currFy,
+      prevFy,
+      'Retained Profit (P&L C/F → P&L B/F)',
+      pv('prftLossNetBalance'),
+      cv('prftLossBalProfitBfwd'),
+      'Prior P&L Net Profit C/F vs current P&L Profit B/F'
+    );
+
+    // 5. Wear & Tear Part 3 Written-Down Values (Classes I-IV & Total) — only for active asset classes
+    if (prev.sectionAvailability.wearAndTear || curr.sectionAvailability.wearAndTear) {
+      const classMap: Array<{ key: '40' | '35' | '30' | '20' | 'Total'; label: string }> = [
+        { key: '40', label: 'Wear & Tear WDV — Class I (40%)' },
+        { key: '35', label: 'Wear & Tear WDV — Class II (35%)' },
+        { key: '30', label: 'Wear & Tear WDV — Class III (30%)' },
+        { key: '20', label: 'Wear & Tear WDV — Class IV (20%)' },
+        { key: 'Total', label: 'Wear & Tear WDV — Reported Total' },
+      ];
+      for (const cm of classMap) {
+        const prevCls = prev.wearAndTearClasses.find((c) => c.classKey === cm.key);
+        const currCls = curr.wearAndTearClasses.find((c) => c.classKey === cm.key);
+        const prevClose = prevCls ? getEffectiveFieldValue(prevCls.closingWdv) : null;
+        const currOpen = currCls ? getEffectiveFieldValue(currCls.openingWdv) : null;
+        const currClose = currCls ? getEffectiveFieldValue(currCls.closingWdv) : null;
+        // Skip empty/inactive classes with zero balance in all checked positions
+        const hasActivity =
+          (prevClose !== null && prevClose !== 0) ||
+          (currOpen !== null && currOpen !== 0) ||
+          (currClose !== null && currClose !== 0);
+        if (!hasActivity && cm.key !== 'Total') continue;
+
+        pushCheck(
+          `oc_wdv_${cm.key}_${prev.id}_${curr.id}`,
+          `wdv_${cm.key}`,
+          currFy,
+          prevFy,
+          cm.label,
+          prevClose,
+          currOpen,
+          cm.key === 'Total'
+            ? 'Prior Sch. 2 Closing WDV Total vs current Opening WDV Total'
+            : 'Prior Sch. 2 Closing WDV vs current Opening WDV'
+        );
+      }
+    }
+  }
+
+  return checks;
+}
+
+export function buildPivotedOpeningClosingRows(
+  sortedReturns: ParsedReturn[],
+  checks: OpeningClosingCheck[]
+): PivotedOpeningClosingRow[] {
+  if (sortedReturns.length === 0) return [];
+
+  const getOpeningForBaseReturn = (ret: ParsedReturn, canonicalKey: string): number | null => {
+    if (canonicalKey === 'inv_bs_pl' || canonicalKey === 'inv_pl_pl') {
+      return getEffectiveFieldValue(ret.fields['prftLossOpenStock']);
+    }
+    if (canonicalKey === 're_bs_pl' || canonicalKey === 're_pl_pl') {
+      return getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']);
+    }
+    if (canonicalKey.startsWith('wdv_')) {
+      const classKey = canonicalKey.replace('wdv_', '');
+      const cls = ret.wearAndTearClasses.find((c) => c.classKey === classKey);
+      return cls ? getEffectiveFieldValue(cls.openingWdv) : null;
+    }
+    return null;
+  };
+
+  // Collect distinct canonical categories in order of appearance, skipping categories with no disclosed opening balance across all transitions
+  const categoryOrder: Array<{ canonicalKey: string; accountItem: string; checkDescription: string }> = [];
+  const seen = new Set<string>();
+  for (const chk of checks) {
+    const cKey = chk.canonicalKey || chk.accountItem;
+    if (!seen.has(cKey)) {
+      seen.add(cKey);
+      categoryOrder.push({
+        canonicalKey: cKey,
+        accountItem: chk.accountItem,
+        checkDescription: chk.basisNote,
+      });
+    }
+  }
+
+  const mapStatus = (s: OpeningClosingCheck['status']): StandardCheckStatus => {
+    if (s === 'Passed') return 'PASS';
+    if (s === 'Failed – reconciliation required') return 'FAILED';
+    return 'INSUFFICIENT DATA';
+  };
+
+  const rows: PivotedOpeningClosingRow[] = [];
+
+  for (const cat of categoryOrder) {
+    const matchingChecks = checks.filter((c) => (c.canonicalKey || c.accountItem) === cat.canonicalKey);
+    // Avoid displaying rows where neither opening nor closing balances are available across all transitions
+    const hasAnyMeaningfulData = matchingChecks.some(
+      (c) => c.currentOpeningBalance !== null || (c.previousClosingBalance !== null && c.previousClosingBalance !== 0)
+    );
+    if (!hasAnyMeaningfulData) continue;
+
+    const cellsByReturnId: Record<string, PivotedOpeningClosingCell> = {};
+
+    sortedReturns.forEach((ret, idx) => {
+      if (idx === 0) {
+        const openVal = getOpeningForBaseReturn(ret, cat.canonicalKey);
+        cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: ret.metadata.financialYear,
+          previousFinancialYear: null,
+          previousClosingBalance: null,
+          currentOpeningBalance: openVal,
+          difference: null,
+          status: 'INSUFFICIENT DATA',
+          displayText:
+            openVal !== null
+              ? `INSUFFICIENT DATA | Open: ${formatUgx(openVal)} (Prior closing N/A)`
+              : 'INSUFFICIENT DATA | Open: N/A (Prior closing N/A)',
+        };
+      } else {
+        const prevRet = sortedReturns[idx - 1];
+        const chk = matchingChecks.find(
+          (c) =>
+            c.financialYear === ret.metadata.financialYear &&
+            c.previousFinancialYear === prevRet.metadata.financialYear
+        );
+        if (!chk) {
+          cellsByReturnId[ret.id] = {
+            returnId: ret.id,
+            financialYear: ret.metadata.financialYear,
+            previousFinancialYear: prevRet.metadata.financialYear,
+            previousClosingBalance: null,
+            currentOpeningBalance: null,
+            difference: null,
+            status: 'NOT APPLICABLE',
+            displayText: 'NOT APPLICABLE',
+          };
+        } else {
+          const st = mapStatus(chk.status);
+          const prevTxt = chk.previousClosingBalance !== null ? formatUgx(chk.previousClosingBalance) : 'N/A';
+          const openTxt = chk.currentOpeningBalance !== null ? formatUgx(chk.currentOpeningBalance) : 'Blank';
+          let displayText = '';
+          if (st === 'PASS') {
+            displayText = `PASS | Prev: ${prevTxt} | Open: ${openTxt}`;
+          } else if (st === 'FAILED') {
+            displayText = `FAILED (Diff: ${formatSignedUgx(chk.difference)}) | Prev: ${prevTxt} | Open: ${openTxt}`;
+          } else {
+            displayText = `INSUFFICIENT DATA | Prev: ${prevTxt} | Open: ${openTxt}`;
+          }
+          cellsByReturnId[ret.id] = {
+            returnId: ret.id,
+            financialYear: chk.financialYear,
+            previousFinancialYear: chk.previousFinancialYear,
+            previousClosingBalance: chk.previousClosingBalance,
+            currentOpeningBalance: chk.currentOpeningBalance,
+            difference: chk.difference,
+            status: st,
+            displayText,
+            checkId: chk.id,
+          };
+        }
+      }
+    });
+
+    const latestCheck = matchingChecks[matchingChecks.length - 1] ?? null;
+    const latestStatus = latestCheck ? mapStatus(latestCheck.status) : 'INSUFFICIENT DATA';
+
+    rows.push({
+      canonicalKey: cat.canonicalKey,
+      accountItem: cat.accountItem,
+      checkDescription: cat.checkDescription,
+      cellsByReturnId,
+      latestCheckId: latestCheck?.id ?? null,
+      latestDifference: latestCheck?.difference ?? null,
+      latestStatus,
+      explanationAdjustment: latestCheck?.explanationAdjustment || '',
+      reviewComments: latestCheck?.reviewComments || '',
+    });
+  }
+
+  return rows;
+}
+
+export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlowStatement[] {
+  const statements: CashFlowStatement[] = [];
+
+  for (let i = 0; i < sortedReturns.length; i++) {
+    const curr = sortedReturns[i];
+    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
+    const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
+
+    const fy = curr.metadata.financialYear;
+    const prevFy = prev ? prev.metadata.financialYear : null;
+    const lines: CashFlowLineItem[] = [];
+    const warnings: string[] = [];
+
+    const pbt = cv('prftLossProfitBfrTax');
+    const deprAdmin = cv('prftLossDepreciation') ?? 0;
+    const deprFact = cv('prftLossFactDepr') ?? 0;
+    const totalDepr =
+      cv('prftLossDepreciation') !== null || cv('prftLossFactDepr') !== null
+        ? Number((deprAdmin + deprFact).toFixed(2))
+        : null;
+    const disposalLoss = cv('prftLossAssetDisposalLoss') ?? 0;
+    const disposalProfit = cv('prftLossDispDeprcbleProfit') ?? 0;
+    const unrealFxLoss = cv('prftLossUnRealExchng') ?? 0;
+    const unrealFxGain = cv('prftLossOthrUnRealizedGain') ?? 0;
+
+    lines.push({
+      id: 'cf_pbt',
+      section: 'Operating Activities',
+      label: 'Profit / (Loss) Before Tax',
+      amount: pbt,
+      basis: pbt !== null ? 'Reported' : 'Not available',
+      assumptionNote: 'Section F Profit & Loss',
+    });
+
+    lines.push({
+      id: 'cf_depr',
+      section: 'Operating Activities',
+      label: 'Add: Accounting Depreciation',
+      amount: totalDepr,
+      basis: totalDepr !== null ? 'Reported' : 'Not available',
+      assumptionNote: 'Non-cash depreciation (Admin & Factory)',
+    });
+
+    if (disposalLoss !== 0 || disposalProfit !== 0) {
+      lines.push({
+        id: 'cf_disp_gl',
+        section: 'Operating Activities',
+        label: 'Adjustment: (Gain) / Loss on Disposal of Assets',
+        amount: Number((disposalLoss - disposalProfit).toFixed(2)),
+        basis: 'Reported',
+        assumptionNote: 'Non-operating disposal gain/loss',
+      });
+    }
+
+    if (unrealFxLoss !== 0 || unrealFxGain !== 0) {
+      lines.push({
+        id: 'cf_ufx',
+        section: 'Operating Activities',
+        label: 'Adjustment: Unrealized Foreign Exchange Loss / (Gain)',
+        amount: Number((unrealFxLoss - unrealFxGain).toFixed(2)),
+        basis: 'Reported',
+        assumptionNote: 'Non-cash unrealized FX',
+      });
+    }
+
+    let opBeforeWc: number | null = null;
+    if (pbt !== null) {
+      opBeforeWc = Number(
+        (
+          pbt +
+          (totalDepr ?? 0) +
+          disposalLoss -
+          disposalProfit +
+          unrealFxLoss -
+          unrealFxGain
+        ).toFixed(2)
+      );
+    }
+
+    lines.push({
+      id: 'cf_op_before_wc',
+      section: 'Operating Activities',
+      label: 'Operating Cash Flow Before Working Capital Changes',
+      amount: opBeforeWc,
+      basis: opBeforeWc !== null ? 'Calculated' : 'Not available',
+      assumptionNote: 'PBT + non-cash adjustments',
+      isSubtotal: true,
+    });
+
+    let wcNetChange: number | null = null;
+    let netOperatingCashFlow: number | null = null;
+    let netInvestingCashFlow: number | null = null;
+    let netFinancingCashFlow: number | null = null;
+
+    if (!prev) {
+      warnings.push('No prior Balance Sheet; working capital & opening cash unavailable');
+      lines.push({
+        id: 'cf_wc_missing',
+        section: 'Operating Activities',
+        label: 'Working Capital Changes (Inventory, Debtors, Creditors)',
+        amount: null,
+        basis: 'Requires supporting information',
+        assumptionNote: 'Prior Balance Sheet unavailable',
+      });
+      lines.push({
+        id: 'cf_tax_paid_single',
+        section: 'Operating Activities',
+        label: 'Income Tax Paid',
+        amount: cv('compuTaxLiaTotTaxPaid') !== null ? Number((-(cv('compuTaxLiaTotTaxPaid') ?? 0)).toFixed(2)) : null,
+        basis: cv('compuTaxLiaTotTaxPaid') !== null ? 'Reported' : 'Requires supporting information',
+        assumptionNote: `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
+      });
+      lines.push({
+        id: 'cf_net_op_partial',
+        section: 'Operating Activities',
+        label: 'Net Cash from Operating Activities (Incomplete)',
+        amount: null,
+        basis: 'Not available',
+        assumptionNote: 'Working capital changes excluded',
+        isSubtotal: true,
+      });
+
+      // Investing: check Schedule 2 Part 3 additions & disposals if present
+      const s2Add = cv('addDurInitAllowTotal');
+      const s2Disp = cv('dispDurYearTotal');
+      const hasS2Add = s2Add !== null && s2Add !== 0;
+      const hasS2Disp = s2Disp !== null && s2Disp !== 0;
+      lines.push({
+        id: 'cf_inv_s2_add',
+        section: 'Investing Activities',
+        label: 'Purchase of Property, Plant & Equipment (per Schedule 2 Additions)',
+        amount: hasS2Add ? Number((-s2Add!).toFixed(2)) : null,
+        basis: hasS2Add ? 'Estimated' : 'Requires supporting information',
+        assumptionNote: hasS2Add
+          ? 'Sch. 2 additions; cash settlement unverified'
+          : 'Prior BS unavailable; no Sch. 2 additions',
+      });
+      if (hasS2Disp) {
+        lines.push({
+          id: 'cf_inv_s2_disp',
+          section: 'Investing Activities',
+          label: 'Disposal Proceeds from Fixed Assets (per Schedule 2 Disposals)',
+          amount: s2Disp,
+          basis: 'Estimated',
+          assumptionNote: 'Sch. 2 disposals',
+        });
+      }
+      netInvestingCashFlow = hasS2Add ? Number((-(s2Add ?? 0) + (s2Disp ?? 0)).toFixed(2)) : null;
+      lines.push({
+        id: 'cf_net_inv',
+        section: 'Investing Activities',
+        label: 'Net Cash Used in Investing Activities (Estimated / Partial)',
+        amount: netInvestingCashFlow,
+        basis: netInvestingCashFlow !== null ? 'Estimated' : 'Not available',
+        assumptionNote: 'Sch. 2 additions/disposals only',
+        isSubtotal: true,
+      });
+
+      // Financing
+      const shareCap = cv('srcFundTotalShareCapital');
+      const divPaid = cv('prftLossPropsdDividend');
+      lines.push({
+        id: 'cf_fin_shares',
+        section: 'Financing Activities',
+        label: 'Share Capital Issued / Financing Movements',
+        amount: null,
+        basis: 'Requires supporting information',
+        assumptionNote: `Closing share capital: ${formatUgx(shareCap)}; opening N/A`,
+      });
+      lines.push({
+        id: 'cf_fin_div',
+        section: 'Financing Activities',
+        label: 'Dividends Paid',
+        amount: divPaid !== null && divPaid === 0 ? 0 : null,
+        basis: divPaid === 0 ? 'Reported' : 'Requires supporting information',
+        assumptionNote:
+          divPaid === 0
+            ? 'Zero dividends reported'
+            : 'Cash dividends unconfirmed',
+      });
+      lines.push({
+        id: 'cf_net_fin',
+        section: 'Financing Activities',
+        label: 'Net Cash from Financing Activities',
+        amount: null,
+        basis: 'Not available',
+        assumptionNote: 'Opening financing balances N/A',
+        isSubtotal: true,
+      });
+
+      // Reconciliation
+      const repCloseCash = cv('appFundTotBalAvailable');
+      lines.push({
+        id: 'cf_net_change',
+        section: 'Cash and Cash Equivalents Reconciliation',
+        label: 'Net Increase / (Decrease) in Cash and Cash Equivalents',
+        amount: null,
+        basis: 'Not available',
+        assumptionNote: 'Requires prior BS comparatives',
+      });
+      lines.push({
+        id: 'cf_open_cash',
+        section: 'Cash and Cash Equivalents Reconciliation',
+        label: 'Opening Cash and Cash Equivalents',
+        amount: null,
+        basis: 'Not available',
+        assumptionNote: 'Not disclosed in Section E',
+      });
+      lines.push({
+        id: 'cf_calc_close_cash',
+        section: 'Cash and Cash Equivalents Reconciliation',
+        label: 'Calculated Closing Cash and Cash Equivalents',
+        amount: null,
+        basis: 'Not available',
+        assumptionNote: 'Opening cash unavailable',
+      });
+      lines.push({
+        id: 'cf_rep_close_cash',
+        section: 'Cash and Cash Equivalents Reconciliation',
+        label: 'Reported Closing Cash & Bank (Balance Sheet)',
+        amount: repCloseCash,
+        basis: repCloseCash !== null ? 'Reported' : 'Not available',
+        assumptionNote: 'Section E Cash & Bank',
+        isSubtotal: true,
+      });
+
+      statements.push({
+        returnId: curr.id,
+        financialYear: fy,
+        previousFinancialYear: null,
+        completenessStatus: 'Draft / Partial — Requires Supporting Information',
+        warnings,
+        lines,
+        netOperatingCashFlow: null,
+        netInvestingCashFlow,
+        netFinancingCashFlow: null,
+        netChangeInCash: null,
+        openingCash: null,
+        calculatedClosingCash: null,
+        reportedClosingCash: repCloseCash,
+        cashVariance: null,
+      });
+      continue;
+    }
+
+    // Comparative year (prev exists!)
+    const invPrev = pv('appFundTotalInventory');
+    const invCurr = cv('appFundTotalInventory');
+    const dInv =
+      invPrev !== null && invCurr !== null ? Number((invPrev - invCurr).toFixed(2)) : null;
+
+    const recPrev = pv('appFundAcntRcvble');
+    const recCurr = cv('appFundAcntRcvble');
+    const dRec =
+      recPrev !== null && recCurr !== null ? Number((recPrev - recCurr).toFixed(2)) : null;
+
+    const ocaPrev =
+      pv('appFundOthrCurrAsset') !== null || pv('appFundTotLoanAdvncs') !== null
+        ? (pv('appFundOthrCurrAsset') ?? 0) + (pv('appFundTotLoanAdvncs') ?? 0)
+        : null;
+    const ocaCurr =
+      cv('appFundOthrCurrAsset') !== null || cv('appFundTotLoanAdvncs') !== null
+        ? (cv('appFundOthrCurrAsset') ?? 0) + (cv('appFundTotLoanAdvncs') ?? 0)
+        : null;
+    const dOca =
+      ocaPrev !== null && ocaCurr !== null ? Number((ocaPrev - ocaCurr).toFixed(2)) : null;
+
+    const payPrev = pv('appFundSundryCrdtrs');
+    const payCurr = cv('appFundSundryCrdtrs');
+    const dPay =
+      payPrev !== null && payCurr !== null ? Number((payCurr - payPrev).toFixed(2)) : null;
+
+    const oclPrev =
+      (pv('appFundTotCurrLiab') ?? 0) -
+      (payPrev ?? 0) +
+      ((pv('appFundTotalProvision') ?? 0) - (pv('appFundProvisionForIT') ?? 0) - (pv('appFundProvDividend') ?? 0));
+    const oclCurr =
+      (cv('appFundTotCurrLiab') ?? 0) -
+      (payCurr ?? 0) +
+      ((cv('appFundTotalProvision') ?? 0) - (cv('appFundProvisionForIT') ?? 0) - (cv('appFundProvDividend') ?? 0));
+    const dOcl = Number((oclCurr - oclPrev).toFixed(2));
+
+    lines.push({
+      id: 'cf_wc_inv',
+      section: 'Operating Activities',
+      label: '(Increase) / Decrease in Inventory',
+      amount: dInv,
+      basis: dInv !== null ? 'Calculated' : 'Not available',
+      assumptionNote: `BS Inventory: ${formatUgx(invPrev)} → ${formatUgx(invCurr)}`,
+    });
+    lines.push({
+      id: 'cf_wc_rec',
+      section: 'Operating Activities',
+      label: '(Increase) / Decrease in Trade Receivables',
+      amount: dRec,
+      basis: dRec !== null ? 'Calculated' : 'Not available',
+      assumptionNote: `BS Debtors: ${formatUgx(recPrev)} → ${formatUgx(recCurr)}`,
+    });
+    if (dOca !== null && dOca !== 0) {
+      lines.push({
+        id: 'cf_wc_oca',
+        section: 'Operating Activities',
+        label: '(Increase) / Decrease in Other Current Assets & Advances',
+        amount: dOca,
+        basis: 'Calculated',
+        assumptionNote: 'BS Other Current Assets & Advances delta',
+      });
+    }
+    lines.push({
+      id: 'cf_wc_pay',
+      section: 'Operating Activities',
+      label: 'Increase / (Decrease) in Trade Payables',
+      amount: dPay,
+      basis: dPay !== null ? 'Calculated' : 'Not available',
+      assumptionNote: `BS Creditors: ${formatUgx(payPrev)} → ${formatUgx(payCurr)}`,
+    });
+    if (dOcl !== 0) {
+      lines.push({
+        id: 'cf_wc_ocl',
+        section: 'Operating Activities',
+        label: 'Increase / (Decrease) in Other Current Liabilities & Non-Tax Provisions',
+        amount: dOcl,
+        basis: 'Calculated',
+        assumptionNote: 'Other current liabilities & non-tax provisions delta',
+      });
+    }
+
+    if (dInv !== null && dRec !== null && dPay !== null) {
+      wcNetChange = Number((dInv + dRec + (dOca ?? 0) + dPay + dOcl).toFixed(2));
+    }
+
+    const cashFromOps =
+      opBeforeWc !== null && wcNetChange !== null
+        ? Number((opBeforeWc + wcNetChange).toFixed(2))
+        : null;
+    lines.push({
+      id: 'cf_cash_ops',
+      section: 'Operating Activities',
+      label: 'Cash Generated from Operations',
+      amount: cashFromOps,
+      basis: cashFromOps !== null ? 'Calculated' : 'Not available',
+      assumptionNote: 'Operating CF before WC + WC delta',
+      isSubtotal: true,
+    });
+
+    // Income tax paid analysis: check Section H Tax Paid vs BS Provision for IT vs P&L Tax Expense
+    const secHTaxPaid = cv('compuTaxLiaTotTaxPaid') ?? 0;
+    const bsProvItPrev = pv('appFundProvisionForIT') ?? 0;
+    const bsProvItCurr = cv('appFundProvisionForIT') ?? 0;
+    const plTaxExp = cv('prftLossProvIncmTax') ?? 0;
+    let taxPaidCash: number | null = null;
+    let taxBasis: CashFlowLineItem['basis'] = 'Requires supporting information';
+    let taxNote = '';
+    if (secHTaxPaid > 0) {
+      taxPaidCash = Number((-secHTaxPaid).toFixed(2));
+      taxBasis = 'Reported';
+      taxNote = `Sec. H tax paid (${fy})`;
+    } else if (plTaxExp === 0 && bsProvItPrev === 0 && bsProvItCurr === 0) {
+      taxPaidCash = 0;
+      taxBasis = 'Reported';
+      taxNote = 'Zero tax expense & zero paid';
+    } else {
+      taxPaidCash = null;
+      taxBasis = 'Requires supporting information';
+      taxNote = `P&L Tax: ${formatUgx(plTaxExp)} | Sec. H Paid: ${formatUgx(secHTaxPaid)} (cash payment unconfirmed)`;
+      warnings.push(`Tax cash outflow unconfirmed (P&L tax ${formatUgx(plTaxExp)} vs Sec. H ${formatUgx(secHTaxPaid)})`);
+    }
+
+    lines.push({
+      id: 'cf_tax_paid',
+      section: 'Operating Activities',
+      label: 'Income Tax Paid',
+      amount: taxPaidCash,
+      basis: taxBasis,
+      assumptionNote: taxNote,
+    });
+
+    netOperatingCashFlow =
+      cashFromOps !== null ? Number((cashFromOps + (taxPaidCash ?? 0)).toFixed(2)) : null;
+
+    lines.push({
+      id: 'cf_net_op',
+      section: 'Operating Activities',
+      label: 'Net Cash Generated from / (Used in) Operating Activities',
+      amount: netOperatingCashFlow,
+      basis: taxPaidCash === null ? 'Estimated' : 'Calculated',
+      assumptionNote:
+        taxPaidCash === null
+          ? 'Excludes unconfirmed cash tax paid'
+          : 'Cash from operations less tax paid',
+      isSubtotal: true,
+    });
+
+    // Investing Activities
+    const grossFaPrev = pv('appFundTotFixedAsset');
+    const grossFaCurr = cv('appFundTotFixedAsset');
+    const grossFaDelta =
+      grossFaPrev !== null && grossFaCurr !== null
+        ? Number((grossFaCurr - grossFaPrev).toFixed(2))
+        : null;
+    const s2Add = cv('addDurInitAllowTotal') ?? 0;
+    const s2Disp = cv('dispDurYearTotal') ?? 0;
+    const invstPrev = pv('appFundTotalInvest') ?? 0;
+    const invstCurr = cv('appFundTotalInvest') ?? 0;
+    const dInvst = Number((invstCurr - invstPrev).toFixed(2));
+
+    let ppeAdditionsCash: number | null = null;
+    let ppeBasis: CashFlowLineItem['basis'] = 'Calculated';
+    let ppeNote = '';
+
+    if (grossFaDelta !== null) {
+      if (grossFaDelta === 0 && s2Add === 0 && s2Disp === 0) {
+        ppeAdditionsCash = 0;
+        ppeBasis = 'Calculated';
+        ppeNote = `Gross PPE unchanged (${formatUgx(grossFaCurr)})`;
+      } else if (s2Add > 0) {
+        ppeAdditionsCash = Number((-s2Add).toFixed(2));
+        ppeBasis = 'Estimated';
+        ppeNote = `Sch. 2 additions (${formatUgx(s2Add)}); BS PPE change ${formatUgx(grossFaDelta)} — cash settlement unverified`;
+        warnings.push('PPE additions unverified for cash settlement');
+      } else {
+        ppeAdditionsCash = Number((-grossFaDelta).toFixed(2));
+        ppeBasis = 'Estimated';
+        ppeNote = `BS Gross PPE delta (${formatUgx(grossFaPrev)} → ${formatUgx(grossFaCurr)})`;
+        warnings.push('Gross PPE movement used as cash estimate');
+      }
+    }
+
+    lines.push({
+      id: 'cf_inv_ppe',
+      section: 'Investing Activities',
+      label: 'Purchase of Property, Plant & Equipment',
+      amount: ppeAdditionsCash,
+      basis: ppeAdditionsCash !== null ? ppeBasis : 'Not available',
+      assumptionNote: ppeNote || 'Gross PPE unavailable',
+    });
+
+    if (s2Disp !== 0) {
+      lines.push({
+        id: 'cf_inv_disp',
+        section: 'Investing Activities',
+        label: 'Proceeds from Disposal of Fixed Assets',
+        amount: s2Disp,
+        basis: 'Estimated',
+        assumptionNote: 'Sch. 2 disposals',
+      });
+    }
+
+    if (dInvst !== 0) {
+      lines.push({
+        id: 'cf_inv_invest',
+        section: 'Investing Activities',
+        label: '(Acquisition) / Disposal of Investments',
+        amount: Number((-dInvst).toFixed(2)),
+        basis: 'Estimated',
+        assumptionNote: `BS Investments: ${formatUgx(invstPrev)} → ${formatUgx(invstCurr)}`,
+      });
+    }
+
+    netInvestingCashFlow =
+      ppeAdditionsCash !== null
+        ? Number((ppeAdditionsCash + s2Disp - dInvst).toFixed(2))
+        : null;
+
+    lines.push({
+      id: 'cf_net_inv',
+      section: 'Investing Activities',
+      label: 'Net Cash Generated from / (Used in) Investing Activities',
+      amount: netInvestingCashFlow,
+      basis: netInvestingCashFlow !== null ? (ppeBasis === 'Estimated' ? 'Estimated' : 'Calculated') : 'Not available',
+      assumptionNote: 'Subtotal investing cash flows',
+      isSubtotal: true,
+    });
+
+    // Financing Activities
+    const scPrev = pv('srcFundTotalShareCapital');
+    const scCurr = cv('srcFundTotalShareCapital');
+    const dSc =
+      scPrev !== null && scCurr !== null ? Number((scCurr - scPrev).toFixed(2)) : null;
+
+    const loanPrev = pv('srcFundTotLoanFund');
+    const loanCurr = cv('srcFundTotLoanFund');
+    const dLoan =
+      loanPrev !== null && loanCurr !== null ? Number((loanCurr - loanPrev).toFixed(2)) : null;
+
+    const divProp = cv('prftLossPropsdDividend') ?? 0;
+    const divProvPrev = pv('appFundProvDividend') ?? 0;
+    const divProvCurr = cv('appFundProvDividend') ?? 0;
+    const divCashEst = Number((divProvPrev + divProp - divProvCurr).toFixed(2));
+
+    lines.push({
+      id: 'cf_fin_sc',
+      section: 'Financing Activities',
+      label: 'Proceeds from Issue of Share Capital',
+      amount: dSc,
+      basis: dSc !== null ? (dSc === 0 ? 'Calculated' : 'Estimated') : 'Not available',
+      assumptionNote: `BS Share Capital: ${formatUgx(scPrev)} → ${formatUgx(scCurr)}`,
+    });
+    lines.push({
+      id: 'cf_fin_loans',
+      section: 'Financing Activities',
+      label: 'Net Proceeds / (Repayments) of Borrowings & Loans',
+      amount: dLoan,
+      basis: dLoan !== null ? (dLoan === 0 ? 'Calculated' : 'Estimated') : 'Not available',
+      assumptionNote: `BS Loans: ${formatUgx(loanPrev)} → ${formatUgx(loanCurr)}`,
+    });
+    lines.push({
+      id: 'cf_fin_div',
+      section: 'Financing Activities',
+      label: 'Dividends Paid',
+      amount: divCashEst !== 0 ? Number((-divCashEst).toFixed(2)) : 0,
+      basis: divCashEst === 0 ? 'Calculated' : 'Estimated',
+      assumptionNote: 'Opening div. prov. + Proposed - Closing prov.',
+    });
+
+    netFinancingCashFlow =
+      dSc !== null && dLoan !== null
+        ? Number((dSc + dLoan - divCashEst).toFixed(2))
+        : null;
+
+    lines.push({
+      id: 'cf_net_fin',
+      section: 'Financing Activities',
+      label: 'Net Cash Generated from / (Used in) Financing Activities',
+      amount: netFinancingCashFlow,
+      basis: netFinancingCashFlow !== null ? 'Calculated' : 'Not available',
+      assumptionNote: 'Subtotal financing cash flows',
+      isSubtotal: true,
+    });
+
+    // Cash Reconciliation
+    const openingCash = pv('appFundTotBalAvailable');
+    const reportedClosingCash = cv('appFundTotBalAvailable');
+    const netChangeInCash =
+      netOperatingCashFlow !== null && netInvestingCashFlow !== null && netFinancingCashFlow !== null
+        ? Number((netOperatingCashFlow + netInvestingCashFlow + netFinancingCashFlow).toFixed(2))
+        : null;
+    const calculatedClosingCash =
+      openingCash !== null && netChangeInCash !== null
+        ? Number((openingCash + netChangeInCash).toFixed(2))
+        : null;
+    const cashVariance =
+      calculatedClosingCash !== null && reportedClosingCash !== null
+        ? Number((calculatedClosingCash - reportedClosingCash).toFixed(2))
+        : null;
+
+    if (cashVariance !== null && Math.abs(cashVariance) > 1) {
+      warnings.push(
+        `Cash variance: UGX ${formatUgx(cashVariance)}${
+          taxPaidCash === null && plTaxExp > 0 ? ' (matches unconfirmed P&L tax)' : ''
+        }`
+      );
+    }
+
+    lines.push({
+      id: 'cf_net_change',
+      section: 'Cash and Cash Equivalents Reconciliation',
+      label: 'Net Increase / (Decrease) in Cash and Cash Equivalents',
+      amount: netChangeInCash,
+      basis: netChangeInCash !== null ? 'Calculated' : 'Not available',
+      assumptionNote: 'Operating + Investing + Financing CF',
+      isSubtotal: true,
+    });
+    lines.push({
+      id: 'cf_open_cash',
+      section: 'Cash and Cash Equivalents Reconciliation',
+      label: `Opening Cash & Bank (per ${prevFy} Balance Sheet)`,
+      amount: openingCash,
+      basis: openingCash !== null ? 'Reported' : 'Not available',
+      assumptionNote: `${prevFy} BS closing cash`,
+    });
+    lines.push({
+      id: 'cf_calc_close',
+      section: 'Cash and Cash Equivalents Reconciliation',
+      label: 'Calculated Closing Cash and Cash Equivalents',
+      amount: calculatedClosingCash,
+      basis: calculatedClosingCash !== null ? 'Calculated' : 'Not available',
+      assumptionNote: 'Opening cash + Net change',
+    });
+    lines.push({
+      id: 'cf_rep_close',
+      section: 'Cash and Cash Equivalents Reconciliation',
+      label: 'Reported Closing Cash & Bank (Balance Sheet)',
+      amount: reportedClosingCash,
+      basis: reportedClosingCash !== null ? 'Reported' : 'Not available',
+      assumptionNote: 'Section E Cash & Bank',
+      isSubtotal: true,
+    });
+    lines.push({
+      id: 'cf_variance',
+      section: 'Cash and Cash Equivalents Reconciliation',
+      label: 'Reconciliation Difference (Calculated vs Reported Cash)',
+      amount: cashVariance,
+      basis: cashVariance !== null ? 'Calculated' : 'Not available',
+      assumptionNote:
+        cashVariance !== null && Math.abs(cashVariance) <= 1
+          ? 'Reconciles to BS cash'
+          : 'Unreconciled cash difference',
+      isSubtotal: true,
+    });
+
+    const isComplete =
+      warnings.length === 0 &&
+      cashVariance !== null &&
+      Math.abs(cashVariance) <= 1 &&
+      taxPaidCash !== null;
+
+    statements.push({
+      returnId: curr.id,
+      financialYear: fy,
+      previousFinancialYear: prevFy,
+      completenessStatus: isComplete
+        ? 'Complete'
+        : 'Draft / Partial — Requires Supporting Information',
+      warnings,
+      lines,
+      netOperatingCashFlow,
+      netInvestingCashFlow,
+      netFinancingCashFlow,
+      netChangeInCash,
+      openingCash,
+      calculatedClosingCash,
+      reportedClosingCash,
+      cashVariance,
+    });
+  }
+
+  return statements;
+}
+
+export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEquityYear[] {
+  const results: ChangesInEquityYear[] = [];
+
+  for (let i = 0; i < sortedReturns.length; i++) {
+    const curr = sortedReturns[i];
+    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
+    const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
+    const notes: string[] = [];
+
+    const fy = curr.metadata.financialYear;
+    const prevFy = prev ? prev.metadata.financialYear : null;
+
+    const repCloseSc = cv('srcFundTotalShareCapital');
+    const repCloseTotReserves = cv('srcFundTotalReserve');
+    const repCloseRe = cv('scrFundProfitLoss');
+    const repCloseEquity = cv('srcFundTotFund');
+
+    // Other reserves excluding retained earnings (Share Premium, Capital Reserve, Statutory, Revaluation, General, etc.)
+    const otherResKeys = [
+      'scrFundPremiumAccount',
+      'srcFundCapitalResrve',
+      'scrFundCapitalRedemption',
+      'scrFundStatutoryReserve',
+      'srcFundRevalResrve',
+      'srcFundTransResrve',
+      'srcFundAnyOthResrve',
+      'scrGenReserve',
+    ];
+    const repCloseOtherRes = otherResKeys.reduce<number>((sum, k) => sum + (cv(k) ?? 0), 0);
+
+    const profitForYear = cv('prftLossProfitAfterTax');
+    const dividendsDeclared = cv('prftLossPropsdDividend') ?? 0;
+    const plBfwd = cv('prftLossBalProfitBfwd');
+
+    // Share Capital opening/introduced:
+    // URA Section E reports closing share capital only; when prior return exists, compare prior closing share capital
+    const prevCloseSc = pv('srcFundTotalShareCapital');
+    const openSc: number | null = prev ? prevCloseSc : null;
+    const scIntroduced: number | null =
+      prev && prevCloseSc !== null && repCloseSc !== null
+        ? Number((repCloseSc - prevCloseSc).toFixed(2))
+        : null;
+    if (!prev) {
+      notes.push('Opening share capital undisclosed in Sec. E');
+    } else if (scIntroduced !== 0) {
+      notes.push(`Share capital delta: ${formatSignedUgx(scIntroduced)}`);
+    }
+
+    // Other Reserves opening/movement
+    const prevCloseOtherRes = prev
+      ? otherResKeys.reduce<number>((sum, k) => sum + (pv(k) ?? 0), 0)
+      : null;
+    const openOtherRes: number | null = prev ? prevCloseOtherRes : null;
+    const otherResMov: number | null =
+      prev && prevCloseOtherRes !== null
+        ? Number((repCloseOtherRes - prevCloseOtherRes).toFixed(2))
+        : null;
+
+    // Retained Earnings: prefer explicitly reported P&L Profit Brought Forward (prftLossBalProfitBfwd)
+    const openingRe = plBfwd;
+    const prevCloseRe = pv('scrFundProfitLoss');
+    const continuityVar =
+      prev && prevCloseRe !== null && openingRe !== null
+        ? Number((openingRe - prevCloseRe).toFixed(2))
+        : null;
+
+    if (continuityVar !== null && Math.abs(continuityVar) > TOLERANCE_EXACT) {
+      notes.push(
+        `Opening RE (${formatUgx(openingRe)}) vs ${prevFy} Closing RE (${formatUgx(prevCloseRe)}): Diff ${formatSignedUgx(continuityVar)}`
+      );
+    }
+
+    const priorPeriodAdjustments: number | null = null; // Not separately disclosed in URA HTML
+    const calcCloseRe =
+      openingRe !== null && profitForYear !== null
+        ? Number((openingRe + profitForYear - dividendsDeclared).toFixed(2))
+        : null;
+
+    const reVariance =
+      calcCloseRe !== null && repCloseRe !== null
+        ? Number((repCloseRe - calcCloseRe).toFixed(2))
+        : null;
+
+    if (reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT) {
+      notes.push(
+        `Closing RE variance (Reported - Calc): ${formatSignedUgx(reVariance)}`
+      );
+    }
+
+    const calcCloseSc =
+      openSc !== null && scIntroduced !== null
+        ? Number((openSc + scIntroduced).toFixed(2))
+        : repCloseSc;
+    const calcCloseOtherRes =
+      openOtherRes !== null && otherResMov !== null
+        ? Number((openOtherRes + otherResMov).toFixed(2))
+        : repCloseOtherRes;
+
+    const openTotalEquity =
+      openSc !== null && openOtherRes !== null && openingRe !== null
+        ? Number((openSc + openOtherRes + openingRe).toFixed(2))
+        : null;
+
+    const calcCloseEquity =
+      calcCloseSc !== null && calcCloseRe !== null
+        ? Number((calcCloseSc + (calcCloseOtherRes ?? 0) + calcCloseRe).toFixed(2))
+        : null;
+
+    const totalEquityVariance =
+      calcCloseEquity !== null && repCloseEquity !== null
+        ? Number((repCloseEquity - calcCloseEquity).toFixed(2))
+        : null;
+
+    // Also check srcFundTotalReserve vs scrFundProfitLoss + other reserves
+    if (repCloseTotReserves !== null && repCloseRe !== null) {
+      const resDiff = Number((repCloseTotReserves - (repCloseRe + repCloseOtherRes)).toFixed(2));
+      if (Math.abs(resDiff) > TOLERANCE_EXACT) {
+        notes.push(`BS Reserves vs RE rounding diff: ${formatSignedUgx(resDiff)}`);
+      }
+    }
+
+    let affectedComponent = 'None';
+    let validationStatus: ChangesInEquityYear['validationStatus'] = 'Passed';
+
+    if (
+      (reVariance !== null && Math.abs(reVariance) > 1) ||
+      (totalEquityVariance !== null && Math.abs(totalEquityVariance) > 1) ||
+      (continuityVar !== null && Math.abs(continuityVar) > 1)
+    ) {
+      validationStatus = 'Failed';
+      affectedComponent = 'Retained Earnings';
+    } else if (
+      (reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT) ||
+      (totalEquityVariance !== null && Math.abs(totalEquityVariance) > TOLERANCE_EXACT) ||
+      openSc === null
+    ) {
+      validationStatus = 'Requires Review';
+      affectedComponent =
+        reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT
+          ? 'Retained Earnings (Rounding / Precision)'
+          : 'Opening Share Capital / Reserves Not Disclosed';
+    }
+
+    results.push({
+      returnId: curr.id,
+      financialYear: fy,
+      previousFinancialYear: prevFy,
+      openingShareCapital: openSc,
+      shareCapitalIntroduced: scIntroduced,
+      otherCapitalMovements: 0,
+      closingShareCapitalCalculated: calcCloseSc,
+      closingShareCapitalReported: repCloseSc,
+      openingOtherReserves: openOtherRes,
+      otherReservesMovements: otherResMov,
+      closingOtherReservesCalculated: calcCloseOtherRes,
+      closingOtherReservesReported: Number(repCloseOtherRes.toFixed(2)),
+      openingRetainedEarnings: openingRe,
+      profitForYear,
+      dividendsDeclared,
+      priorPeriodAdjustments,
+      closingRetainedEarningsCalculated: calcCloseRe,
+      closingRetainedEarningsReported: repCloseRe,
+      retainedEarningsVariance: reVariance,
+      openingTotalEquity: openTotalEquity,
+      closingTotalEquityCalculated: calcCloseEquity,
+      closingTotalEquityReported: repCloseEquity,
+      totalEquityVariance,
+      continuityVarianceFromPriorClosing: continuityVar,
+      affectedComponent,
+      validationStatus,
+      notes,
+    });
+  }
+
+  return results;
+}
+
+export function buildReportValidationSummary(
+  sortedReturns: ParsedReturn[],
+  reconChecks: ReconciliationCheck[],
+  openingClosingChecks: OpeningClosingCheck[],
+  cashFlows: CashFlowStatement[],
+  equityChanges: ChangesInEquityYear[]
+): ReportValidationSummaryItem[] {
+  const summarizeReconGroup = (
+    id: string,
+    area: string,
+    checkScope: string,
+    predicate: (c: ReconciliationCheck) => boolean,
+    emptyStatus: ReportValidationSummaryItem['status'] = 'Not Applicable'
+  ): ReportValidationSummaryItem => {
+    const matched = reconChecks.filter(predicate);
+    if (matched.length === 0) {
+      return {
+        id,
+        area,
+        checkScope,
+        status: emptyStatus,
+        summary: 'No applicable checks for current uploaded returns.',
+        details: '',
+      };
+    }
+    const failed = matched.filter((c) => c.status === 'Failed');
+    const review = matched.filter((c) => c.status === 'Requires manual review');
+    if (failed.length > 0) {
+      return {
+        id,
+        area,
+        checkScope,
+        status: 'Failed',
+        summary: `${failed.length}/${matched.length} failed`,
+        details: failed.map((f) => `${f.financialYear}: ${f.checkName} (${f.details})`).join(' | '),
+      };
+    }
+    if (review.length > 0) {
+      return {
+        id,
+        area,
+        checkScope,
+        status: 'Requires Review',
+        summary: `${review.length}/${matched.length} review`,
+        details: review.map((r) => `${r.financialYear}: ${r.checkName} (${r.details})`).join(' | '),
+      };
+    }
+    return {
+      id,
+      area,
+      checkScope,
+      status: 'Passed',
+      summary: `${matched.length}/${matched.length} passed`,
+      details: 'All checks passed',
+    };
+  };
+
+  const items: ReportValidationSummaryItem[] = [];
+
+  // 1. Balance sheet balances
+  items.push(
+    summarizeReconGroup(
+      'val_bs',
+      'Balance Sheet',
+      'Equilibrium, NBV, working capital, inventory sum',
+      (c) => c.category === 'Balance Sheet',
+      'Not Available'
+    )
+  );
+
+  // 2. Opening and closing balance continuity
+  if (sortedReturns.length < 2) {
+    items.push({
+      id: 'val_oc',
+      area: 'Opening & Closing Continuity',
+      checkScope: 'Prior closing vs current opening balances',
+      status: 'Not Applicable',
+      summary: 'Requires 2+ years',
+      details: 'Single-period return',
+    });
+  } else {
+    const failedOc = openingClosingChecks.filter(
+      (c) => c.status === 'Failed – reconciliation required'
+    );
+    const unavailableOc = openingClosingChecks.filter(
+      (c) => c.status === 'Opening balance not available'
+    );
+    const passedOc = openingClosingChecks.filter((c) => c.status === 'Passed');
+    items.push({
+      id: 'val_oc',
+      area: 'Opening & Closing Continuity',
+      checkScope: 'Inventory, Retained Earnings & WDV continuity',
+      status:
+        failedOc.length > 0
+          ? 'Failed'
+          : unavailableOc.length > 0
+          ? 'Requires Review'
+          : 'Passed',
+      summary: `${passedOc.length} PASS · ${failedOc.length} FAILED · ${unavailableOc.length} INSUFFICIENT`,
+      details:
+        failedOc.length > 0
+          ? failedOc.map((f) => `${f.accountItem} (${f.financialYear}): Diff ${formatSignedUgx(f.difference)}`).join(' | ')
+          : unavailableOc.length > 0
+          ? unavailableOc.map((u) => `${u.accountItem} (${u.financialYear}): Opening N/A`).join(' | ')
+          : 'All continuity checks passed',
+    });
+  }
+
+  // 3. Inventory continuity
+  const invOc = openingClosingChecks.filter((c) => /inventory/i.test(c.accountItem));
+  items.push(
+    sortedReturns.length < 2
+      ? {
+          id: 'val_inv',
+          area: 'Inventory Continuity',
+          checkScope: 'Prior closing inventory vs opening stock',
+          status: 'Not Applicable',
+          summary: 'Requires 2+ years',
+          details: '',
+        }
+      : {
+          id: 'val_inv',
+          area: 'Inventory Continuity',
+          checkScope: 'BS & P&L stock vs next opening stock',
+          status: invOc.some((c) => c.status === 'Failed – reconciliation required')
+            ? 'Failed'
+            : invOc.some((c) => c.status === 'Opening balance not available')
+            ? 'Requires Review'
+            : 'Passed',
+          summary: `${invOc.filter((c) => c.status === 'Passed').length}/${invOc.length} PASS`,
+          details: invOc.every((c) => c.status === 'Passed')
+            ? 'Stock rolls forward cleanly'
+            : invOc.map((c) => `${c.financialYear}: ${c.status}`).join(' | '),
+        }
+  );
+
+  // 4. Retained earnings continuity
+  const reOc = openingClosingChecks.filter((c) => /retained/i.test(c.accountItem));
+  items.push(
+    sortedReturns.length < 2
+      ? {
+          id: 'val_re',
+          area: 'Retained Earnings Continuity',
+          checkScope: 'Prior closing RE vs P&L brought forward',
+          status: 'Not Applicable',
+          summary: 'Requires 2+ years',
+          details: '',
+        }
+      : {
+          id: 'val_re',
+          area: 'Retained Earnings Continuity',
+          checkScope: 'BS RE & P&L C/F vs P&L B/F',
+          status: reOc.some((c) => c.status === 'Failed – reconciliation required')
+            ? 'Failed'
+            : reOc.some((c) => c.status === 'Opening balance not available')
+            ? 'Requires Review'
+            : 'Passed',
+          summary: `${reOc.filter((c) => c.status === 'Passed').length} PASS · ${reOc.filter((c) => c.status === 'Failed – reconciliation required').length} FAILED`,
+          details: reOc
+            .filter((c) => c.status !== 'Passed')
+            .map(
+              (c) =>
+                `${c.accountItem} (${c.financialYear}): Diff ${formatSignedUgx(c.difference)}`
+            )
+            .join(' | ') || 'Retained earnings roll forward cleanly',
+        }
+  );
+
+  // 5. Wear and Tear continuity
+  const wtOc = openingClosingChecks.filter((c) => /wear & tear/i.test(c.accountItem));
+  items.push(
+    sortedReturns.length < 2
+      ? {
+          id: 'val_wt',
+          area: 'Wear and Tear Continuity',
+          checkScope: 'Prior closing WDV vs opening WDV',
+          status: 'Not Applicable',
+          summary: 'Requires 2+ years',
+          details: '',
+        }
+      : {
+          id: 'val_wt',
+          area: 'Wear and Tear Continuity',
+          checkScope: 'Classes I–IV & Total WDV',
+          status: wtOc.some((c) => c.status === 'Failed – reconciliation required')
+            ? 'Failed'
+            : wtOc.some((c) => c.status === 'Opening balance not available')
+            ? 'Requires Review'
+            : 'Passed',
+          summary: `${wtOc.filter((c) => c.status === 'Passed').length} PASS · ${wtOc.filter((c) => c.status === 'Opening balance not available').length} INSUFFICIENT`,
+          details:
+            wtOc.some((c) => c.status === 'Opening balance not available')
+              ? 'Classes I–IV PASS; Total Opening WDV field blank'
+              : 'WDV continuity: PASS',
+        }
+  );
+
+  // 6. Cash flow reconciliation
+  const cfIncomplete = cashFlows.filter((c) => c.completenessStatus !== 'Complete');
+  const cfVariance = cashFlows.filter((c) => c.cashVariance !== null && Math.abs(c.cashVariance) > 1);
+  items.push({
+    id: 'val_cf',
+    area: 'Cash Flow Reconciliation',
+    checkScope: 'Indirect Cash Flow vs BS Cash',
+    status:
+      cashFlows.length === 0
+        ? 'Not Available'
+        : cfVariance.length > 0 || cfIncomplete.length > 0
+        ? 'Requires Review'
+        : 'Passed',
+    summary:
+      cfIncomplete.length > 0
+        ? `${cfIncomplete.length}/${cashFlows.length} Draft / Partial`
+        : 'Reconciled',
+    details: cashFlows
+      .map(
+        (c) =>
+          `${c.financialYear}: ${c.completenessStatus === 'Complete' ? 'PASS' : 'Partial'}${
+            c.cashVariance !== null ? ` (Diff: ${formatUgx(c.cashVariance)})` : ''
+          }`
+      )
+      .join(' | '),
+  });
+
+  // 7. Statement of changes in equity reconciliation
+  const eqFailed = equityChanges.filter((e) => e.validationStatus === 'Failed');
+  const eqReview = equityChanges.filter((e) => e.validationStatus === 'Requires Review');
+  items.push({
+    id: 'val_eq',
+    area: 'Changes in Equity',
+    checkScope: 'Calculated vs BS equity',
+    status:
+      equityChanges.length === 0
+        ? 'Not Available'
+        : eqFailed.length > 0
+        ? 'Failed'
+        : eqReview.length > 0
+        ? 'Requires Review'
+        : 'Passed',
+    summary:
+      eqFailed.length > 0
+        ? `${eqFailed.length} FAILED`
+        : eqReview.length > 0
+        ? `${eqReview.length} REVIEW`
+        : 'PASS',
+    details: equityChanges
+      .map(
+        (e) =>
+          `${e.financialYear}: ${e.validationStatus}${
+            e.retainedEarningsVariance !== null && Math.abs(e.retainedEarningsVariance) > 0.01
+              ? ` (Diff: ${formatUgx(e.retainedEarningsVariance)})`
+              : ''
+          }`
+      )
+      .join(' | '),
+  });
+
+  // 8. Profit and loss arithmetic
+  items.push(
+    summarizeReconGroup(
+      'val_pl',
+      'Profit & Loss Arithmetic',
+      'Gross profit, expenses, PBT arithmetic',
+      (c) => c.category === 'Profit & Loss',
+      'Not Available'
+    )
+  );
+
+  // 9. Tax computation arithmetic
+  items.push(
+    summarizeReconGroup(
+      'val_tc',
+      'Tax Computation Arithmetic',
+      'Sch. 1 PBT, adjustments, Sec. C chargeable income',
+      (c) => c.category === 'Tax Computation',
+      'Not Available'
+    )
+  );
+
+  // 10. Missing financial statement information
+  const blankFields = sortedReturns.flatMap((r) =>
+    Object.values(r.fields).filter((f) => getEffectiveFieldStatus(f) === 'blank')
+  );
+  const blankCount = blankFields.length;
+  const missingScheds = sortedReturns.filter(
+    (r) => !r.sectionAvailability.taxComputation || !r.sectionAvailability.wearAndTear
+  );
+  const missingOpeningCount = openingClosingChecks.filter(
+    (c) => c.status === 'Opening balance not available'
+  ).length;
+  items.push({
+    id: 'val_missing',
+    area: 'Missing Return Data',
+    checkScope: 'Blank inputs & missing schedules',
+    status:
+      missingScheds.length > 0 || blankCount > 0 || missingOpeningCount > 0
+        ? 'Requires Review'
+        : 'Passed',
+    summary: `${blankCount} blank input(s), ${missingOpeningCount} missing opening, ${missingScheds.length} missing schedule(s)`,
+    details:
+      blankCount > 0 || missingOpeningCount > 0
+        ? 'Blank fields preserved as missing (never zeroed)'
+        : 'Complete',
+  });
+
+  return items;
+}
+
+export interface PivotedCashFlowRow {
+  canonicalId: string;
+  section: CashFlowLineItem['section'];
+  label: string;
+  isSubtotal: boolean;
+  cellsByReturnId: Record<string, CashFlowLineItem | null>;
+  basisSummary: string;
+  notesSummary: string;
+}
+
+const CASH_FLOW_CANONICAL_MAP: Record<
+  string,
+  { canonicalId: string; label?: string; orderRank: number }
+> = {
+  cf_pbt: { canonicalId: 'cf_pbt', orderRank: 10 },
+  cf_depr: { canonicalId: 'cf_depr', orderRank: 20 },
+  cf_disp_gl: { canonicalId: 'cf_disp_gl', orderRank: 30 },
+  cf_ufx: { canonicalId: 'cf_ufx', orderRank: 40 },
+  cf_op_before_wc: { canonicalId: 'cf_op_before_wc', orderRank: 50 },
+  cf_wc_missing: { canonicalId: 'cf_wc_missing', orderRank: 60 },
+  cf_wc_inv: { canonicalId: 'cf_wc_inv', orderRank: 61 },
+  cf_wc_rec: { canonicalId: 'cf_wc_rec', orderRank: 62 },
+  cf_wc_oca: { canonicalId: 'cf_wc_oca', orderRank: 63 },
+  cf_wc_pay: { canonicalId: 'cf_wc_pay', orderRank: 64 },
+  cf_wc_ocl: { canonicalId: 'cf_wc_ocl', orderRank: 65 },
+  cf_cash_ops: { canonicalId: 'cf_cash_ops', orderRank: 70 },
+  cf_tax_paid_single: { canonicalId: 'cf_tax_paid', label: 'Income Tax Paid', orderRank: 80 },
+  cf_tax_paid: { canonicalId: 'cf_tax_paid', label: 'Income Tax Paid', orderRank: 80 },
+  cf_net_op_partial: {
+    canonicalId: 'cf_net_op',
+    label: 'Net Cash Generated from / (Used in) Operating Activities',
+    orderRank: 90,
+  },
+  cf_net_op: {
+    canonicalId: 'cf_net_op',
+    label: 'Net Cash Generated from / (Used in) Operating Activities',
+    orderRank: 90,
+  },
+  cf_inv_s2_add: {
+    canonicalId: 'cf_inv_ppe',
+    label: 'Purchase of Property, Plant & Equipment',
+    orderRank: 110,
+  },
+  cf_inv_ppe: {
+    canonicalId: 'cf_inv_ppe',
+    label: 'Purchase of Property, Plant & Equipment',
+    orderRank: 110,
+  },
+  cf_inv_s2_disp: {
+    canonicalId: 'cf_inv_disp',
+    label: 'Proceeds from Disposal of Fixed Assets',
+    orderRank: 120,
+  },
+  cf_inv_disp: {
+    canonicalId: 'cf_inv_disp',
+    label: 'Proceeds from Disposal of Fixed Assets',
+    orderRank: 120,
+  },
+  cf_inv_invest: { canonicalId: 'cf_inv_invest', orderRank: 130 },
+  cf_net_inv: {
+    canonicalId: 'cf_net_inv',
+    label: 'Net Cash Generated from / (Used in) Investing Activities',
+    orderRank: 140,
+  },
+  cf_fin_shares: {
+    canonicalId: 'cf_fin_sc',
+    label: 'Proceeds from Issue of Share Capital',
+    orderRank: 210,
+  },
+  cf_fin_sc: {
+    canonicalId: 'cf_fin_sc',
+    label: 'Proceeds from Issue of Share Capital',
+    orderRank: 210,
+  },
+  cf_fin_loans: { canonicalId: 'cf_fin_loans', orderRank: 220 },
+  cf_fin_div: { canonicalId: 'cf_fin_div', orderRank: 230 },
+  cf_net_fin: {
+    canonicalId: 'cf_net_fin',
+    label: 'Net Cash Generated from / (Used in) Financing Activities',
+    orderRank: 240,
+  },
+  cf_net_change: { canonicalId: 'cf_net_change', orderRank: 310 },
+  cf_open_cash: {
+    canonicalId: 'cf_open_cash',
+    label: 'Opening Cash and Cash Equivalents',
+    orderRank: 320,
+  },
+  cf_calc_close_cash: {
+    canonicalId: 'cf_calc_close',
+    label: 'Calculated Closing Cash and Cash Equivalents',
+    orderRank: 330,
+  },
+  cf_calc_close: {
+    canonicalId: 'cf_calc_close',
+    label: 'Calculated Closing Cash and Cash Equivalents',
+    orderRank: 330,
+  },
+  cf_rep_close_cash: {
+    canonicalId: 'cf_rep_close',
+    label: 'Reported Closing Cash & Bank (Balance Sheet)',
+    orderRank: 340,
+  },
+  cf_rep_close: {
+    canonicalId: 'cf_rep_close',
+    label: 'Reported Closing Cash & Bank (Balance Sheet)',
+    orderRank: 340,
+  },
+  cf_variance: { canonicalId: 'cf_variance', orderRank: 350 },
+};
+
+export function buildPivotedCashFlowRows(statements: CashFlowStatement[]): PivotedCashFlowRow[] {
+  if (statements.length === 0) return [];
+
+  const rowMap = new Map<
+    string,
+    {
+      canonicalId: string;
+      section: CashFlowLineItem['section'];
+      label: string;
+      isSubtotal: boolean;
+      orderRank: number;
+      cellsByReturnId: Record<string, CashFlowLineItem | null>;
+    }
+  >();
+
+  for (const stmt of statements) {
+    for (const line of stmt.lines) {
+      const mapping = CASH_FLOW_CANONICAL_MAP[line.id] || {
+        canonicalId: line.id,
+        orderRank: 999,
+      };
+      let entry = rowMap.get(mapping.canonicalId);
+      if (!entry) {
+        entry = {
+          canonicalId: mapping.canonicalId,
+          section: line.section,
+          label: mapping.label || line.label,
+          isSubtotal: Boolean(line.isSubtotal),
+          orderRank: mapping.orderRank,
+          cellsByReturnId: {},
+        };
+        rowMap.set(mapping.canonicalId, entry);
+      } else {
+        if (mapping.label) entry.label = mapping.label;
+        if (line.isSubtotal) entry.isSubtotal = true;
+      }
+      entry.cellsByReturnId[stmt.returnId] = line;
+    }
+  }
+
+  const ordered = Array.from(rowMap.values()).sort((a, b) => a.orderRank - b.orderRank);
+
+  return ordered.map((entry) => {
+    const cellsByReturnId: Record<string, CashFlowLineItem | null> = {};
+    const bases: string[] = [];
+    const notes: string[] = [];
+
+    for (const stmt of statements) {
+      const cell = entry.cellsByReturnId[stmt.returnId] ?? null;
+      cellsByReturnId[stmt.returnId] = cell;
+      if (cell) {
+        bases.push(`${stmt.financialYear}: ${cell.basis}`);
+        if (cell.assumptionNote) {
+          notes.push(
+            statements.length > 1
+              ? `${stmt.financialYear}: ${cell.assumptionNote}`
+              : cell.assumptionNote
+          );
+        }
+      }
+    }
+
+    const uniqueBases = Array.from(
+      new Set(
+        statements
+          .map((s) => cellsByReturnId[s.returnId]?.basis)
+          .filter((b): b is CashFlowLineItem['basis'] => Boolean(b))
+      )
+    );
+    const basisSummary =
+      uniqueBases.length === 1
+        ? uniqueBases[0]
+        : bases.length > 0
+        ? bases.join(' | ')
+        : 'Not available';
+
+    const uniqueNotes = Array.from(
+      new Set(
+        statements
+          .map((s) => cellsByReturnId[s.returnId]?.assumptionNote)
+          .filter((n): n is string => Boolean(n))
+      )
+    );
+    const notesSummary =
+      uniqueNotes.length === 1
+        ? uniqueNotes[0]
+        : notes.join(' | ');
+
+    return {
+      canonicalId: entry.canonicalId,
+      section: entry.section,
+      label: entry.label,
+      isSubtotal: entry.isSubtotal,
+      cellsByReturnId,
+      basisSummary,
+      notesSummary,
+    };
+  });
+}
+

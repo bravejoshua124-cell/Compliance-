@@ -1,0 +1,1403 @@
+import type { CashFlowStatement, ParsedReturn, ReconciliationCheck, RiskFlag } from '../types/ura';
+import {
+  calculateMovement,
+  computeYearIndicators,
+  formatPercent,
+  formatSignedUgx,
+  formatUgx,
+  getEffectiveFieldStatus,
+  getEffectiveFieldValue,
+} from './comparativeEngine';
+import type { StandardCheckStatus } from './financialStatementsEngine';
+
+const TOLERANCE = 1.0; // UGX 1.00 rounding tolerance; <= 1.00 flagged only as minor precision variance if > 0.01
+
+export function getPeriodDurationDays(fromStr: string, toStr: string): number | null {
+  const parseDmy = (s: string): number | null => {
+    const m = s.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    return m ? Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+  };
+  const a = parseDmy(fromStr);
+  const b = parseDmy(toStr);
+  return a !== null && b !== null && b >= a ? Math.round((b - a) / 86400000) + 1 : null;
+}
+
+function makeReconCheck(params: Omit<ReconciliationCheck, 'difference'>): ReconciliationCheck {
+  const diff =
+    params.leftValue !== null && params.rightValue !== null
+      ? Number((params.leftValue - params.rightValue).toFixed(2))
+      : null;
+  return { ...params, difference: diff };
+}
+
+export function runReconciliationChecks(sortedReturns: ParsedReturn[]): ReconciliationCheck[] {
+  const checks: ReconciliationCheck[] = [];
+
+  for (let i = 0; i < sortedReturns.length; i++) {
+    const ret = sortedReturns[i];
+    const fy = ret.metadata.financialYear;
+    const v = (k: string) => getEffectiveFieldValue(ret.fields[k]);
+    const st = (k: string) => getEffectiveFieldStatus(ret.fields[k]);
+
+    // 1. Balance Sheet Equilibrium
+    if (ret.sectionAvailability.balanceSheet) {
+      const appFunds = v('appFundTotApplicationFund');
+      const srcFunds = v('srcFundSourceOfFund');
+      const diff = appFunds !== null && srcFunds !== null ? Math.abs(appFunds - srcFunds) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_bs_eq_${ret.id}`,
+          canonicalKey: 'bs_eq',
+          category: 'Balance Sheet',
+          checkName: 'Balance Sheet Equilibrium (Application vs Source)',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            diff === null
+              ? 'Requires manual review'
+              : diff <= 0.01
+              ? 'Passed'
+              : 'Failed',
+          expectedFormula: 'Total Application = Total Source',
+          leftLabel: 'Total Application of Funds (appFundTotApplicationFund)',
+          leftValue: appFunds,
+          rightLabel: 'Total Source of Funds (srcFundSourceOfFund)',
+          rightValue: srcFunds,
+          details:
+            diff === null
+              ? 'Totals missing'
+              : diff <= 0.01
+              ? 'BS equilibrium: PASS'
+              : `Out of balance by UGX ${formatUgx(diff)}`,
+        })
+      );
+
+      // 2. Fixed Assets NBV arithmetic
+      const grossFa = v('appFundTotFixedAsset');
+      const accDepr = v('appFundDepreciation');
+      const netFa = v('appFundDeprNetValFixAsset');
+      const calcNbv = grossFa !== null && accDepr !== null ? Number((grossFa - accDepr).toFixed(2)) : null;
+      const nbvDiff = calcNbv !== null && netFa !== null ? Math.abs(calcNbv - netFa) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_fa_nbv_${ret.id}`,
+          canonicalKey: 'fa_nbv',
+          category: 'Balance Sheet',
+          checkName: 'Fixed Assets NBV (Gross Cost - Accum. Depr.)',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            nbvDiff === null ? 'Requires manual review' : nbvDiff <= 0.01 ? 'Passed' : 'Failed',
+          expectedFormula: 'Gross PPE - Accum. Depr. = NBV',
+          leftLabel: 'Calculated NBV (Gross - Accum. Depr.)',
+          leftValue: calcNbv,
+          rightLabel: 'Reported NBV (appFundDeprNetValFixAsset)',
+          rightValue: netFa,
+          details:
+            nbvDiff === null
+              ? 'Fixed asset fields incomplete'
+              : nbvDiff <= 0.01
+              ? 'Fixed asset NBV: PASS'
+              : `NBV diff: UGX ${formatUgx(nbvDiff)}`,
+        })
+      );
+
+      // 3. Inventory component & closing stock cross-check
+      const invTotal = v('appFundTotalInventory');
+      const invSum = [
+        v('appFundInvntrStores'),
+        v('appFundRawMtrlInvntry'),
+        v('appFundStockInProgress'),
+        v('appFundTradeGoods'),
+      ].reduce<number>((acc, x) => acc + (x ?? 0), 0);
+      const invCompDiff = invTotal !== null ? Math.abs(invSum - invTotal) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_inv_comp_${ret.id}`,
+          canonicalKey: 'inv_comp',
+          category: 'Balance Sheet',
+          checkName: 'BS Inventory Sub-Lines vs Total Inventory',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            invCompDiff === null
+              ? 'Requires manual review'
+              : invCompDiff === 0
+              ? 'Passed'
+              : invCompDiff <= TOLERANCE
+              ? 'Requires manual review'
+              : 'Failed',
+          expectedFormula: 'Sum(Inventory Lines) = Total Inventory',
+          leftLabel: 'Sum of Inventory Sub-Lines',
+          leftValue: Number(invSum.toFixed(2)),
+          rightLabel: 'Reported Total Inventory (appFundTotalInventory)',
+          rightValue: invTotal,
+          details:
+            invCompDiff === null
+              ? 'Inventory total missing'
+              : invCompDiff === 0
+              ? 'Inventory sum: PASS'
+              : `Rounding diff: UGX ${formatUgx(invCompDiff)}`,
+        })
+      );
+
+      // 4. BS Inventory vs P&L Closing Stock
+      if (ret.sectionAvailability.profitAndLoss) {
+        const plCloseStock = v('prftLossClsStock');
+        const stockDiff =
+          invTotal !== null && plCloseStock !== null ? Math.abs(invTotal - plCloseStock) : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_inv_pl_${ret.id}`,
+            canonicalKey: 'inv_pl',
+            category: 'Cross-Statement',
+            checkName: 'BS Total Inventory vs P&L Closing Stock',
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              stockDiff === null
+                ? 'Requires manual review'
+                : stockDiff <= 0.01
+                ? 'Passed'
+                : stockDiff <= TOLERANCE
+                ? 'Requires manual review'
+                : 'Failed',
+            expectedFormula: 'BS Total Inventory = P&L Closing Stock',
+            leftLabel: 'BS Total Inventory (appFundTotalInventory)',
+            leftValue: invTotal,
+            rightLabel: 'P&L Closing Stock (prftLossClsStock)',
+            rightValue: plCloseStock,
+            details:
+              stockDiff === null
+                ? 'Closing stock or BS inventory blank'
+                : stockDiff <= 0.01
+                ? 'BS vs P&L inventory: PASS'
+                : `Stock diff: UGX ${formatUgx(stockDiff)}`,
+          })
+        );
+      }
+
+      // 5. Net Current Assets check
+      const currAssets = v('appFundTotCurrAsstLoanAdvncs') ?? v('appFundTotCurrAsset');
+      const currLiab = v('appFundTotCurrLiabProvision') ?? v('appFundTotCurrLiab');
+      const netCurr = v('appFundNetCurrAsset');
+      const calcNetCurr =
+        currAssets !== null && currLiab !== null ? Number((currAssets - currLiab).toFixed(2)) : null;
+      const ncaDiff =
+        calcNetCurr !== null && netCurr !== null ? Math.abs(calcNetCurr - netCurr) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_nca_${ret.id}`,
+          canonicalKey: 'nca',
+          category: 'Balance Sheet',
+          checkName: 'Working Capital (Current Assets - Current Liabilities)',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            ncaDiff === null ? 'Requires manual review' : ncaDiff <= 0.01 ? 'Passed' : 'Failed',
+          expectedFormula: 'Current Assets - Current Liabilities = Net Current Assets',
+          leftLabel: 'Calculated Net Current Assets',
+          leftValue: calcNetCurr,
+          rightLabel: 'Reported Net Current Assets (appFundNetCurrAsset)',
+          rightValue: netCurr,
+          details:
+            ncaDiff === null
+              ? 'Current assets/liabilities missing'
+              : ncaDiff <= 0.01
+              ? 'Working capital: PASS'
+              : `Working capital diff: UGX ${formatUgx(ncaDiff)}`,
+        })
+      );
+    }
+
+    // 6. P&L Arithmetic & Retained Earnings link
+    if (ret.sectionAvailability.profitAndLoss) {
+      const sales = v('prftLossCrdtTotSales');
+      const cos = v('prftLossCostofSales');
+      const gp = v('prftLossGrossProfit');
+      const calcGp = sales !== null && cos !== null ? Number((sales - cos).toFixed(2)) : null;
+      const gpDiff = calcGp !== null && gp !== null ? Math.abs(calcGp - gp) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_gp_${ret.id}`,
+          canonicalKey: 'gp',
+          category: 'Profit & Loss',
+          checkName: 'P&L Gross Profit (Sales - Cost of Sales)',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            gpDiff === null
+              ? 'Requires manual review'
+              : gpDiff <= 0.01
+              ? 'Passed'
+              : gpDiff <= TOLERANCE
+              ? 'Requires manual review'
+              : 'Failed',
+          expectedFormula: 'Sales - Cost of Sales = Gross Profit',
+          leftLabel: 'Calculated Gross Profit',
+          leftValue: calcGp,
+          rightLabel: 'Reported Gross Profit (prftLossGrossProfit)',
+          rightValue: gp,
+          details:
+            gpDiff === null
+              ? 'Sales or COS missing'
+              : gpDiff <= 0.01
+              ? 'Gross Profit: PASS'
+              : `GP diff: UGX ${formatUgx(gpDiff)}`,
+        })
+      );
+
+      const otherInc = v('prftLossOtherTotalIncm') ?? 0;
+      const opExp = v('prftLossTotalOprtnlExp') ?? 0;
+      const othrExp = v('prftLossTotalOthrExpd') ?? 0;
+      const adminExp = v('prftLossTotalAdminExp') ?? 0;
+      const finExp = v('prftLossTotalFinclExp') ?? 0;
+      const pbt = v('prftLossProfitBfrTax');
+      const calcPbt =
+        gp !== null
+          ? Number((gp + otherInc - opExp - othrExp - adminExp - finExp).toFixed(2))
+          : null;
+      const pbtDiff = calcPbt !== null && pbt !== null ? Math.abs(calcPbt - pbt) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_pbt_${ret.id}`,
+          canonicalKey: 'pbt',
+          category: 'Profit & Loss',
+          checkName: 'P&L Profit Before Tax Arithmetic',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            pbtDiff === null
+              ? 'Requires manual review'
+              : pbtDiff <= 0.01
+              ? 'Passed'
+              : pbtDiff <= TOLERANCE
+              ? 'Requires manual review'
+              : 'Failed',
+          expectedFormula: 'GP + Other Income - Expenses = PBT',
+          leftLabel: 'Calculated PBT',
+          leftValue: calcPbt,
+          rightLabel: 'Reported PBT (prftLossProfitBfrTax)',
+          rightValue: pbt,
+          details:
+            pbtDiff === null
+              ? 'P&L subtotals incomplete'
+              : pbtDiff <= 0.01
+              ? 'P&L PBT: PASS'
+              : `PBT rounding diff: UGX ${formatUgx(pbtDiff)}`,
+        })
+      );
+
+      // P&L Other Expenses dynamic rows sum vs total_prftLossOtherExpns_4
+      if (ret.otherExpenses.length > 0) {
+        const dynSum = ret.otherExpenses.reduce((acc, r) => acc + (r.amount ?? 0), 0);
+        const reportedOtherTotal = v('prftLossTotalOthrExpd');
+        const otherDiff =
+          reportedOtherTotal !== null ? Math.abs(dynSum - reportedOtherTotal) : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_other_exp_${ret.id}`,
+            canonicalKey: 'other_exp',
+            category: 'Profit & Loss',
+            checkName: 'Itemized Other Expenses Sum vs Total',
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              otherDiff === null
+                ? 'Requires manual review'
+                : otherDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Sum(Other Expenses rows) = Total Other Expenses',
+            leftLabel: `Sum of ${ret.otherExpenses.length} Itemized Rows`,
+            leftValue: Number(dynSum.toFixed(2)),
+            rightLabel: 'Reported Total Other Expenses',
+            rightValue: reportedOtherTotal,
+            details:
+              otherDiff === null
+                ? 'Total Other Expenses missing'
+                : otherDiff <= 0.01
+                ? 'Other Expenses sum: PASS'
+                : `Other Expenses diff: UGX ${formatUgx(otherDiff)}`,
+          })
+        );
+      }
+
+      // Retained Earnings link: P&L Carried Forward vs BS Retained Earnings
+      if (ret.sectionAvailability.balanceSheet) {
+        const plCf = v('prftLossNetBalance');
+        const bsRe = v('scrFundProfitLoss');
+        const reDiff = plCf !== null && bsRe !== null ? Math.abs(plCf - bsRe) : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_re_cf_${ret.id}`,
+            canonicalKey: 're_cf',
+            category: 'Cross-Statement',
+            checkName: 'P&L Carried Forward vs BS Retained Earnings',
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              reDiff === null
+                ? 'Requires manual review'
+                : reDiff <= 0.01
+                ? 'Passed'
+                : reDiff <= TOLERANCE
+                ? 'Requires manual review'
+                : 'Failed',
+            expectedFormula: 'P&L Carried Forward = BS Retained Earnings',
+            leftLabel: 'P&L Carried Forward (prftLossNetBalance)',
+            leftValue: plCf,
+            rightLabel: 'BS Retained Earnings (scrFundProfitLoss)',
+            rightValue: bsRe,
+            details:
+              reDiff === null
+                ? 'P&L C/F or BS Retained Earnings missing'
+                : reDiff <= 0.01
+                ? 'P&L C/F vs BS RE: PASS'
+                : `Rounding diff: UGX ${formatUgx(reDiff)}`,
+          })
+        );
+      }
+    }
+
+    // 7. Schedule 1 Tax Computation Checks
+    if (ret.sectionAvailability.taxComputation) {
+      const plPbt = v('prftLossProfitBfrTax');
+      const s1Pbt = v('profitLossBeforeTax');
+      const pbtCrossDiff =
+        plPbt !== null && s1Pbt !== null ? Math.abs(plPbt - s1Pbt) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_s1_pbt_${ret.id}`,
+          canonicalKey: 's1_pbt',
+          category: 'Tax Computation',
+          checkName: 'P&L PBT vs Schedule 1 Starting PBT',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            pbtCrossDiff === null
+              ? 'Requires manual review'
+              : pbtCrossDiff <= 0.01
+              ? 'Passed'
+              : 'Failed',
+          expectedFormula: 'Section F PBT = Schedule 1 PBT',
+          leftLabel: 'Section F PBT (prftLossProfitBfrTax)',
+          leftValue: plPbt,
+          rightLabel: 'Schedule 1 PBT (profitLossBeforeTax)',
+          rightValue: s1Pbt,
+          details:
+            pbtCrossDiff === null
+              ? 'PBT missing'
+              : pbtCrossDiff <= 0.01
+              ? 'P&L vs Sch. 1 PBT: PASS'
+              : `PBT diff: UGX ${formatUgx(pbtCrossDiff)}`,
+        })
+      );
+
+      const totAdded = v('totAmtAdded');
+      const totDed = v('totDeduct');
+      const adjCap = v('adjDepreciateCapitl');
+      const calcAdj =
+        s1Pbt !== null && totAdded !== null && totDed !== null
+          ? Number((s1Pbt + totAdded - totDed).toFixed(2))
+          : null;
+      const adjDiff = calcAdj !== null && adjCap !== null ? Math.abs(calcAdj - adjCap) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_s1_adj_${ret.id}`,
+          canonicalKey: 's1_adj',
+          category: 'Tax Computation',
+          checkName: 'Schedule 1 Adjusted Income Arithmetic',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            adjDiff === null ? 'Requires manual review' : adjDiff <= 0.01 ? 'Passed' : 'Failed',
+          expectedFormula: 'PBT + Additions - Deductions = Adjusted Income',
+          leftLabel: 'Calculated Adjusted Income',
+          leftValue: calcAdj,
+          rightLabel: 'Reported Adjusted Income (adjDepreciateCapitl)',
+          rightValue: adjCap,
+          details:
+            adjDiff === null
+              ? 'Schedule 1 totals incomplete'
+              : adjDiff <= 0.01
+              ? 'Sch. 1 adjusted income: PASS'
+              : `Adjustment diff: UGX ${formatUgx(adjDiff)}`,
+        })
+      );
+
+      // Schedule 1 Chargeable Income vs Section C Chargeable Income
+      const chrgS1 = v('incmBsnsActvty');
+      const chrgSecC = v('chrgIncmTaxAsetBusiness');
+      const chrgDiff =
+        chrgS1 !== null && chrgSecC !== null ? Math.abs(chrgS1 - chrgSecC) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_s1_secc_${ret.id}`,
+          canonicalKey: 's1_secc',
+          category: 'Tax Computation',
+          checkName: 'Schedule 1 Chargeable Income vs Section C',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            chrgDiff === null ? 'Requires manual review' : chrgDiff <= 0.01 ? 'Passed' : 'Failed',
+          expectedFormula: 'Schedule 1 Chargeable = Section C Chargeable',
+          leftLabel: 'Schedule 1 Chargeable Income (incmBsnsActvty)',
+          leftValue: chrgS1,
+          rightLabel: 'Section C Business Income (chrgIncmTaxAsetBusiness)',
+          rightValue: chrgSecC,
+          details:
+            chrgDiff === null
+              ? 'Chargeable income missing'
+              : chrgDiff <= 0.01
+              ? 'Chargeable income: PASS'
+              : `Chargeable income diff: UGX ${formatUgx(chrgDiff)}`,
+        })
+      );
+
+      // P&L Tax Expense vs Section C/H Assessed Tax
+      const plTax = v('prftLossProvIncmTax');
+      const assessedTax = v('compuTaxLiaAggregateTaxLia') ?? v('chrgIncmTaxAsetBsnsTaxAmnt');
+      const taxDiff = plTax !== null && assessedTax !== null ? Math.abs(plTax - assessedTax) : null;
+      if (plTax !== null || assessedTax !== null) {
+        checks.push(
+          makeReconCheck({
+            id: `recon_tax_prov_${ret.id}`,
+            canonicalKey: 'tax_prov',
+            category: 'Tax Computation',
+            checkName: 'P&L Income Tax Expense vs Self-Assessed Tax',
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              taxDiff === null
+                ? 'Requires manual review'
+                : taxDiff <= 0.01
+                ? 'Passed'
+                : 'Requires manual review',
+            expectedFormula: 'P&L Tax Expense = Assessed Tax (before deferred tax)',
+            leftLabel: 'P&L Income Tax Expense (prftLossProvIncmTax)',
+            leftValue: plTax,
+            rightLabel: 'Self-Assessed Tax (compuTaxLiaAggregateTaxLia)',
+            rightValue: assessedTax,
+            details:
+              taxDiff === null
+                ? 'P&L tax or assessed tax missing'
+                : taxDiff <= 0.01
+                ? 'Tax provision vs assessed: PASS'
+                : `Tax provision vs assessed diff: UGX ${formatUgx(taxDiff)}`,
+          })
+        );
+      }
+    } else {
+      checks.push(
+        makeReconCheck({
+          id: `recon_s1_missing_${ret.id}`,
+          canonicalKey: 's1_missing',
+          category: 'Tax Computation',
+          checkName: 'Schedule 1 Tax Computation Availability',
+          returnId: ret.id,
+          financialYear: fy,
+          status: 'Requires manual review',
+          expectedFormula: 'Schedule 1 present in return',
+          leftLabel: 'Schedule 1 Status',
+          leftValue: null,
+          rightLabel: 'Required',
+          rightValue: null,
+          details: 'Schedule 1 unavailable in HTML return',
+        })
+      );
+    }
+
+    // 8. Schedule 2 Wear & Tear Checks
+    if (ret.sectionAvailability.wearAndTear) {
+      const capDedS1 = v('capitalDeduct');
+      const totalAllowS2 = v('totalAllowance');
+      const capDiff =
+        capDedS1 !== null && totalAllowS2 !== null ? Math.abs(capDedS1 - totalAllowS2) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_wt_s1_${ret.id}`,
+          canonicalKey: 'wt_s1',
+          category: 'Wear & Tear',
+          checkName: 'Schedule 2 Capital Allowances vs Schedule 1 Deduction',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            capDiff === null ? 'Requires manual review' : capDiff <= 0.01 ? 'Passed' : 'Failed',
+          expectedFormula: 'Schedule 2 Total Allowance = Schedule 1 Deduction',
+          leftLabel: 'Schedule 2 Total Allowance (totalAllowance)',
+          leftValue: totalAllowS2,
+          rightLabel: 'Schedule 1 Capital Deduction (capitalDeduct)',
+          rightValue: capDedS1,
+          details:
+            capDiff === null
+              ? 'Capital allowance missing'
+              : capDiff <= 0.01
+              ? 'Capital allowance link: PASS'
+              : `Allowance diff: UGX ${formatUgx(capDiff)}`,
+        })
+      );
+
+      // Part 3 Opening WDV Total blank check & vertical sum check
+      const totalRow = ret.wearAndTearClasses.find((c) => c.classKey === 'Total');
+      const classRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
+      const openingSum = classRows.reduce(
+        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
+        0
+      );
+      const openingTotalStatus = totalRow ? getEffectiveFieldStatus(totalRow.openingWdv) : 'not_extracted';
+      const openingTotalVal = totalRow ? getEffectiveFieldValue(totalRow.openingWdv) : null;
+      checks.push(
+        makeReconCheck({
+          id: `recon_wt_part3_open_${ret.id}`,
+          canonicalKey: 'wt_part3_open',
+          category: 'Wear & Tear',
+          checkName: 'Wear & Tear Part 3 Opening WDV Sum vs Total Field',
+          returnId: ret.id,
+          financialYear: fy,
+          status:
+            openingTotalStatus === 'blank'
+              ? 'Requires manual review'
+              : openingTotalVal !== null && Math.abs(openingSum - openingTotalVal) <= 0.01
+              ? 'Passed'
+              : 'Failed',
+          expectedFormula: 'Sum(Classes I–IV Opening WDV) = wdvValBegOfYearTotal',
+          leftLabel: 'Calculated Sum of Classes I–IV Opening WDV',
+          leftValue: Number(openingSum.toFixed(2)),
+          rightLabel: `Reported Total Field (wdvValBegOfYearTotal: ${openingTotalStatus})`,
+          rightValue: openingTotalVal,
+          details:
+            openingTotalStatus === 'blank'
+              ? `Total field blank (class sum: UGX ${formatUgx(openingSum)})`
+              : Math.abs(openingSum - (openingTotalVal ?? 0)) <= 0.01
+              ? 'Part 3 Opening WDV sum: PASS'
+              : 'Part 3 Opening WDV sum mismatch',
+        })
+      );
+    }
+
+    // 9. Blank/Missing fields summary check
+    const blankFields = Object.values(ret.fields).filter((f) => st(f.key) === 'blank');
+    if (blankFields.length > 0) {
+      checks.push(
+        makeReconCheck({
+          id: `recon_blanks_${ret.id}`,
+          canonicalKey: 'blanks',
+          category: 'Data Completeness',
+          checkName: 'Blank Numeric Inputs in Return HTML',
+          returnId: ret.id,
+          financialYear: fy,
+          status: 'Requires manual review',
+          expectedFormula: 'Active numeric cells populated',
+          leftLabel: 'Blank Fields Count',
+          leftValue: blankFields.length,
+          rightLabel: 'Expected Blank Fields',
+          rightValue: 0,
+          details: `${blankFields.length} blank field(s): ${blankFields
+            .slice(0, 4)
+            .map((f) => f.label)
+            .join(', ')}${blankFields.length > 4 ? ` (+${blankFields.length - 4})` : ''}`,
+        })
+      );
+    }
+
+    // 10. Multi-year cross-checks (Current vs Previous Return)
+    if (i > 0) {
+      const prev = sortedReturns[i - 1];
+      const prevFy = prev.metadata.financialYear;
+
+      // Duplicate FY check
+      if (prevFy === fy) {
+        checks.push(
+          makeReconCheck({
+            id: `recon_dup_fy_${prev.id}_${ret.id}`,
+            canonicalKey: 'dup_fy',
+            category: 'Data Completeness',
+            checkName: 'Duplicate Financial Year Upload',
+            returnId: ret.id,
+            financialYear: fy,
+            status: 'Requires manual review',
+            expectedFormula: 'One primary return per FY',
+            leftLabel: prev.fileName,
+            leftValue: 1,
+            rightLabel: ret.fileName,
+            rightValue: 1,
+            details: `Multiple files for ${fy} (${prev.fileName}, ${ret.fileName})`,
+          })
+        );
+      }
+
+      // Opening Stock vs Prior Closing Stock
+      const prevCloseStock = getEffectiveFieldValue(prev.fields['appFundTotalInventory']);
+      const currOpenStock = v('prftLossOpenStock');
+      if (prevCloseStock !== null && currOpenStock !== null) {
+        const stockCarryDiff = Math.abs(currOpenStock - prevCloseStock);
+        checks.push(
+          makeReconCheck({
+            id: `recon_stock_roll_${prev.id}_${ret.id}`,
+            canonicalKey: 'stock_roll',
+            category: 'Cross-Statement',
+            checkName: 'Stock Continuity (Prior Closing → Opening)',
+            returnId: ret.id,
+            financialYear: `${prevFy} → ${fy}`,
+            status: stockCarryDiff <= 1 ? 'Passed' : 'Failed',
+            expectedFormula: 'Prior Closing Inventory = Current Opening Stock',
+            leftLabel: `${prevFy} Closing Inventory`,
+            leftValue: prevCloseStock,
+            rightLabel: `${fy} Opening Stock`,
+            rightValue: currOpenStock,
+            details:
+              stockCarryDiff <= 1
+                ? 'Stock continuity: PASS'
+                : `Stock diff: UGX ${formatUgx(stockCarryDiff)}`,
+          })
+        );
+      }
+
+      // Retained Earnings Roll-forward: Prior RE + Current PAT - Proposed Dividends = Current RE
+      const prevRe = getEffectiveFieldValue(prev.fields['scrFundProfitLoss']);
+      const currPat = v('prftLossProfitAfterTax');
+      const currDiv = v('prftLossPropsdDividend') ?? 0;
+      const currRe = v('scrFundProfitLoss');
+      if (prevRe !== null && currPat !== null && currRe !== null) {
+        const expectedRe = Number((prevRe + currPat - currDiv).toFixed(2));
+        const reRollDiff = Math.abs(expectedRe - currRe);
+        checks.push(
+          makeReconCheck({
+            id: `recon_re_roll_${prev.id}_${ret.id}`,
+            canonicalKey: 're_roll',
+            category: 'Cross-Statement',
+            checkName: 'Retained Earnings Roll-Forward',
+            returnId: ret.id,
+            financialYear: `${prevFy} → ${fy}`,
+            status:
+              reRollDiff <= 0.01
+                ? 'Passed'
+                : reRollDiff <= TOLERANCE
+                ? 'Requires manual review'
+                : 'Failed',
+            expectedFormula: 'Prior RE + PAT - Dividends = Closing RE',
+            leftLabel: 'Expected Retained Earnings',
+            leftValue: expectedRe,
+            rightLabel: `Reported ${fy} Retained Earnings`,
+            rightValue: currRe,
+            details:
+              reRollDiff <= 0.01
+                ? 'RE roll-forward: PASS'
+                : `RE roll-forward diff: UGX ${formatUgx(reRollDiff)}`,
+          })
+        );
+      }
+
+      // Wear & Tear Closing WDV vs Next Year Opening WDV
+      const prevWdvEnd = getEffectiveFieldValue(prev.fields['wdvAtEndYearTotal']);
+      const prevClassRows = prev.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
+      const currClassRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
+      const currOpenSum = currClassRows.reduce(
+        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
+        0
+      );
+      if (prevWdvEnd !== null && prevClassRows.length > 0 && currClassRows.length > 0) {
+        const wdvDiff = Math.abs(prevWdvEnd - currOpenSum);
+        checks.push(
+          makeReconCheck({
+            id: `recon_wdv_roll_${prev.id}_${ret.id}`,
+            canonicalKey: 'wt_wdv_roll',
+            category: 'Wear & Tear',
+            checkName: 'Wear & Tear WDV Continuity (Prior Closing → Opening)',
+            returnId: ret.id,
+            financialYear: `${prevFy} → ${fy}`,
+            status: wdvDiff <= 1 ? 'Passed' : 'Failed',
+            expectedFormula: 'Prior Closing WDV = Current Opening WDV',
+            leftLabel: `${prevFy} Closing WDV`,
+            leftValue: prevWdvEnd,
+            rightLabel: `${fy} Sum of Class Opening WDV`,
+            rightValue: Number(currOpenSum.toFixed(2)),
+            details:
+              wdvDiff <= 1
+                ? 'WDV continuity: PASS'
+                : `WDV diff: UGX ${formatUgx(wdvDiff)}`,
+          })
+        );
+      }
+    }
+  }
+
+  return checks;
+}
+
+export interface PivotedReconciliationCell {
+  returnId: string;
+  financialYear: string;
+  status: StandardCheckStatus;
+  difference: number | null;
+  displayText: string;
+  note: string;
+}
+
+export interface PivotedReconciliationRow {
+  canonicalKey: string;
+  category: ReconciliationCheck['category'];
+  checkName: string;
+  expectedFormula: string;
+  cellsByReturnId: Record<string, PivotedReconciliationCell>;
+}
+
+const RECON_ROW_ORDER: string[] = [
+  'bs_eq',
+  'fa_nbv',
+  'nca',
+  'inv_comp',
+  'inv_pl',
+  'cf_recon',
+  'gp',
+  'pbt',
+  'other_exp',
+  're_cf',
+  'stock_roll',
+  're_roll',
+  'wt_s1',
+  'wt_part3_open',
+  'wt_wdv_roll',
+  's1_pbt',
+  's1_adj',
+  's1_secc',
+  'tax_prov',
+  's1_missing',
+  'ext_vat',
+  'ext_efris',
+  'ext_paye',
+  'blanks',
+  'dup_fy',
+];
+
+export function buildPivotedReconciliationRows(
+  sortedReturns: ParsedReturn[],
+  reconChecks: ReconciliationCheck[],
+  cashFlows: CashFlowStatement[] = []
+): PivotedReconciliationRow[] {
+  if (sortedReturns.length === 0) return [];
+
+  const mapStatus = (s: ReconciliationCheck['status']): StandardCheckStatus => {
+    if (s === 'Passed') return 'PASS';
+    if (s === 'Failed') return 'FAILED';
+    if (s === 'Not applicable') return 'NOT APPLICABLE';
+    return 'REVIEW';
+  };
+
+  const rowMap = new Map<string, PivotedReconciliationRow>();
+
+  const ensureRow = (
+    canonicalKey: string,
+    category: ReconciliationCheck['category'],
+    checkName: string,
+    expectedFormula: string
+  ): PivotedReconciliationRow => {
+    let row = rowMap.get(canonicalKey);
+    if (!row) {
+      row = {
+        canonicalKey,
+        category,
+        checkName,
+        expectedFormula,
+        cellsByReturnId: {},
+      };
+      rowMap.set(canonicalKey, row);
+    }
+    return row;
+  };
+
+  // 1. Populate executed ReconciliationChecks aligned by returnId
+  for (const chk of reconChecks) {
+    const cKey = chk.canonicalKey || chk.checkName;
+    const row = ensureRow(cKey, chk.category, chk.checkName, chk.expectedFormula);
+    if (!chk.returnId) continue;
+
+    const st = mapStatus(chk.status);
+    let displayText: string = st;
+    if (st === 'PASS') {
+      displayText = 'PASS';
+    } else if (chk.difference !== null && Math.abs(chk.difference) > 0.01) {
+      displayText = `${st} (Diff: UGX ${formatSignedUgx(chk.difference)})`;
+    } else if (cKey === 'wt_part3_open' && chk.rightValue === null) {
+      displayText = 'INSUFFICIENT DATA (Total blank)';
+    } else if (cKey === 'blanks' && chk.leftValue !== null) {
+      displayText = `REVIEW (${chk.leftValue} blank)`;
+    }
+
+    row.cellsByReturnId[chk.returnId] = {
+      returnId: chk.returnId,
+      financialYear: chk.financialYear,
+      status:
+        cKey === 'wt_part3_open' && chk.rightValue === null
+          ? 'INSUFFICIENT DATA'
+          : st,
+      difference: chk.difference,
+      displayText,
+      note: chk.details,
+    };
+  }
+
+  // 2. Cash Flow Reconciliation row (derived from CashFlowStatement per FY)
+  if (cashFlows.length > 0) {
+    const cfRow = ensureRow(
+      'cf_recon',
+      'Cash Flow',
+      'Cash Flow Reconciliation (Calculated vs BS Cash)',
+      'Opening Cash + Net Cash Flow = BS Closing Cash'
+    );
+    for (const ret of sortedReturns) {
+      const cf = cashFlows.find((c) => c.returnId === ret.id);
+      if (!cf) {
+        cfRow.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: ret.metadata.financialYear,
+          status: 'NOT APPLICABLE',
+          difference: null,
+          displayText: 'NOT APPLICABLE',
+          note: 'No cash flow statement',
+        };
+      } else if (!cf.previousFinancialYear) {
+        cfRow.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: cf.financialYear,
+          status: 'INSUFFICIENT DATA',
+          difference: null,
+          displayText: 'INSUFFICIENT DATA (Prior BS N/A)',
+          note: 'Standalone period; opening cash unavailable',
+        };
+      } else if (cf.cashVariance === null) {
+        cfRow.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: cf.financialYear,
+          status: 'INSUFFICIENT DATA',
+          difference: null,
+          displayText: 'INSUFFICIENT DATA',
+          note: 'Cash reconciliation incomplete',
+        };
+      } else if (Math.abs(cf.cashVariance) <= 1 && cf.completenessStatus === 'Complete') {
+        cfRow.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: cf.financialYear,
+          status: 'PASS',
+          difference: cf.cashVariance,
+          displayText: 'PASS',
+          note: 'Reconciles to BS cash',
+        };
+      } else {
+        cfRow.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: cf.financialYear,
+          status: 'REVIEW',
+          difference: cf.cashVariance,
+          displayText:
+            Math.abs(cf.cashVariance) > 0.01
+              ? `REVIEW (Diff: UGX ${formatSignedUgx(cf.cashVariance)})`
+              : 'REVIEW (Draft / Partial)',
+          note: cf.warnings.join('; ') || 'Partial cash flow',
+        };
+      }
+    }
+  }
+
+  // 3. External Declaration Cross-Checks (Sales vs VAT, Sales vs EFRIS, Employment vs PAYE)
+  const externalSpecs: Array<{ key: string; name: string; formula: string; missingLabel: string }> = [
+    {
+      key: 'ext_vat',
+      name: 'Sales vs VAT Declarations',
+      formula: 'P&L Sales = Annualized VAT Turnover',
+      missingLabel: 'INSUFFICIENT DATA (No VAT return)',
+    },
+    {
+      key: 'ext_efris',
+      name: 'Sales vs EFRIS Declarations',
+      formula: 'P&L Sales = EFRIS Issued Sales',
+      missingLabel: 'INSUFFICIENT DATA (No EFRIS data)',
+    },
+    {
+      key: 'ext_paye',
+      name: 'Employment Costs vs PAYE Declarations',
+      formula: 'P&L Staff Costs = PAYE Gross Emoluments',
+      missingLabel: 'INSUFFICIENT DATA (No PAYE return)',
+    },
+  ];
+
+  for (const ext of externalSpecs) {
+    const row = ensureRow(ext.key, 'External Declarations', ext.name, ext.formula);
+    for (const ret of sortedReturns) {
+      row.cellsByReturnId[ret.id] = {
+        returnId: ret.id,
+        financialYear: ret.metadata.financialYear,
+        status: 'INSUFFICIENT DATA',
+        difference: null,
+        displayText: ext.missingLabel,
+        note: 'External schedule not uploaded',
+      };
+    }
+  }
+
+  // 4. Fill missing FY cells cleanly (e.g. Base Year for multi-year continuity checks -> NOT APPLICABLE)
+  const multiYearKeys = new Set(['stock_roll', 're_roll', 'wt_wdv_roll']);
+  for (const row of rowMap.values()) {
+    sortedReturns.forEach((ret, idx) => {
+      if (!row.cellsByReturnId[ret.id]) {
+        const isBaseYearMultiCheck = idx === 0 && multiYearKeys.has(row.canonicalKey);
+        row.cellsByReturnId[ret.id] = {
+          returnId: ret.id,
+          financialYear: ret.metadata.financialYear,
+          status: 'NOT APPLICABLE',
+          difference: null,
+          displayText: isBaseYearMultiCheck ? 'NOT APPLICABLE (Base year)' : 'NOT APPLICABLE',
+          note: isBaseYearMultiCheck ? 'Requires prior period' : 'Not triggered for period',
+        };
+      }
+    });
+  }
+
+  // Order rows cleanly
+  return Array.from(rowMap.values()).sort((a, b) => {
+    const ia = RECON_ROW_ORDER.indexOf(a.canonicalKey);
+    const ib = RECON_ROW_ORDER.indexOf(b.canonicalKey);
+    const ra = ia === -1 ? 999 : ia;
+    const rb = ib === -1 ? 999 : ib;
+    return ra !== rb ? ra - rb : a.checkName.localeCompare(b.checkName);
+  });
+}
+
+export function runRiskAnalysis(
+  sortedReturns: ParsedReturn[],
+  reconChecks: ReconciliationCheck[]
+): RiskFlag[] {
+  const risks: RiskFlag[] = [];
+  if (sortedReturns.length === 0) return risks;
+
+  // Single-year structural & ratio indicators
+  for (const ret of sortedReturns) {
+    const ind = computeYearIndicators(ret);
+    const fy = ret.metadata.financialYear;
+
+    // 0. Short Accounting Period detection (< 330 days) — flag explicitly without annualizing
+    const periodDays = getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo);
+    if (periodDays !== null && periodDays < 330) {
+      risks.push({
+        id: `risk_short_period_${ret.id}`,
+        severity: 'Info',
+        category: 'Comparability Context',
+        title: `Short Accounting Period (${periodDays} Days)`,
+        item: 'Accounting Period Duration',
+        yearsCompared: fy,
+        amountMovement: null,
+        percentMovement: null,
+        reason: `${fy} covers ${periodDays}d (${ret.metadata.periodFrom}–${ret.metadata.periodTo}); figures not annualized`,
+        supportingFigures: `${periodDays}d | Sales: ${formatUgx(ind.sales)}`,
+        suggestedVerification: 'Compare monthly run-rate against full-year periods',
+      });
+    }
+
+    // 1. Missing Tax Computation / Wear & Tear Schedules
+    if (!ret.sectionAvailability.taxComputation) {
+      risks.push({
+        id: `risk_missing_s1_${ret.id}`,
+        severity: 'High',
+        category: 'Schedule Completeness',
+        title: 'Tax Computation Schedule Unavailable',
+        item: 'Schedule 1 (Tax Computation)',
+        yearsCompared: fy,
+        amountMovement: null,
+        percentMovement: null,
+        reason: 'Schedule 1 missing from HTML return',
+        supportingFigures: `PBT: ${formatUgx(ind.profitBeforeTax)}`,
+        suggestedVerification: 'Obtain signed Schedule 1 tax computation',
+      });
+    }
+
+    if (!ret.sectionAvailability.wearAndTear) {
+      risks.push({
+        id: `risk_missing_s2_${ret.id}`,
+        severity: 'Medium',
+        category: 'Schedule Completeness',
+        title: 'Wear & Tear Schedule Unavailable',
+        item: 'Schedule 2 (Capital Allowances)',
+        yearsCompared: fy,
+        amountMovement: null,
+        percentMovement: null,
+        reason: 'Schedule 2 missing from HTML return',
+        supportingFigures: `PPE NBV: ${formatUgx(ind.fixedAssetsNbv)}`,
+        suggestedVerification: 'Obtain fixed asset register and Schedule 2',
+      });
+    }
+
+    // 2. Retained Earnings vs PAT mismatch within first / stub year
+    const pat = ind.profitAfterTax;
+    const bf = getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']) ?? 0;
+    const div = getEffectiveFieldValue(ret.fields['prftLossPropsdDividend']) ?? 0;
+    const re = ind.retainedEarnings;
+    if (pat !== null && re !== null && Math.abs(bf + pat - div - re) > 100) {
+      const gap = Number((bf + pat - div - re).toFixed(2));
+      risks.push({
+        id: `risk_re_gap_${ret.id}`,
+        severity: 'Medium',
+        category: 'Equity & Reserves',
+        title: 'Unexplained Retained Earnings Variance',
+        item: 'Retained Earnings vs PAT',
+        yearsCompared: fy,
+        amountMovement: gap,
+        percentMovement: null,
+        reason: `BS RE differs from B/F + PAT - Div by UGX ${formatUgx(Math.abs(gap))}`,
+        supportingFigures: `Calc: ${formatUgx(bf + pat - div)} | BS RE: ${formatUgx(re)}`,
+        suggestedVerification: 'Verify prior-period adjustments or equity distributions',
+      });
+    }
+
+    // 3. Accounting Depreciation vs Tax Capital Allowances divergence
+    if (
+      ind.accountingDepreciation !== null &&
+      ind.taxCapitalAllowances !== null &&
+      ind.taxCapitalAllowances > 0
+    ) {
+      const diff = ind.taxCapitalAllowances - ind.accountingDepreciation;
+      const ratio = ind.accountingDepreciation > 0 ? ind.taxCapitalAllowances / ind.accountingDepreciation : null;
+      if (Math.abs(diff) > 500_000 && (ratio === null || ratio >= 1.5 || ratio <= 0.6)) {
+        risks.push({
+          id: `risk_depr_capallow_${ret.id}`,
+          severity: 'Low',
+          category: 'Capital Allowances',
+          title: 'Accounting Depreciation vs Tax Allowances Divergence',
+          item: 'Depreciation vs Capital Allowances',
+          yearsCompared: fy,
+          amountMovement: Number(diff.toFixed(2)),
+          percentMovement:
+            ind.accountingDepreciation > 0
+              ? Number(((diff / ind.accountingDepreciation) * 100).toFixed(2))
+              : null,
+          reason: `Tax allowances (${formatUgx(ind.taxCapitalAllowances)}) diverge from accounting depr. (${formatUgx(ind.accountingDepreciation)})`,
+          supportingFigures: `Depr: ${formatUgx(ind.accountingDepreciation)} | Tax Allow: ${formatUgx(ind.taxCapitalAllowances)}`,
+          suggestedVerification: 'Verify asset class rates (40/35/30/20%) and additions invoices',
+        });
+      }
+    }
+
+    // 4. Accounting PBT vs Chargeable Income gap
+    if (ind.profitBeforeTax !== null && ind.chargeableIncome !== null && ind.profitBeforeTax > 0) {
+      const gap = ind.chargeableIncome - ind.profitBeforeTax;
+      const pctGap = (gap / ind.profitBeforeTax) * 100;
+      if (Math.abs(pctGap) >= 15 || Math.abs(gap) > 5_000_000) {
+        risks.push({
+          id: `risk_pbt_ci_${ret.id}`,
+          severity: pctGap < -15 ? 'Medium' : 'Info',
+          category: 'Tax Computation',
+          title: 'PBT vs Chargeable Income Divergence',
+          item: 'PBT vs Chargeable Income',
+          yearsCompared: fy,
+          amountMovement: Number(gap.toFixed(2)),
+          percentMovement: Number(pctGap.toFixed(2)),
+          reason: 'Material gap between accounting PBT and chargeable income',
+          supportingFigures: `PBT: ${formatUgx(ind.profitBeforeTax)} | Chargeable: ${formatUgx(ind.chargeableIncome)}`,
+          suggestedVerification: 'Check Schedule 1 add-backs, capital allowances, and losses',
+        });
+      }
+    }
+
+    // 5. Notable Dynamic Other Expenses lines (e.g., Damaged Inventory, CSR, Donations, Penalties)
+    const sensitiveOther = ret.otherExpenses.filter((e) =>
+      /damaged|write\s*off|csr|social|donat|penalt|fine|entertain|accommod|related/i.test(e.description)
+    );
+    for (const item of sensitiveOther) {
+      if ((item.amount ?? 0) >= 500_000) {
+        risks.push({
+          id: `risk_sensitive_other_${ret.id}_${item.sourceId}`,
+          severity: 'Medium',
+          category: 'Expense Deductibility',
+          title: `Sensitive Other Expense: ${item.description}`,
+          item: `Other Expenses — ${item.description}`,
+          yearsCompared: fy,
+          amountMovement: item.amount,
+          percentMovement: null,
+          reason: 'Deductibility review under Sec. 22 & 25 ITA',
+          supportingFigures: `Amount: ${formatUgx(item.amount)} (Source ID: ${item.sourceId})`,
+          suggestedVerification: 'Vouch invoices and check Schedule 1 add-backs',
+        });
+      }
+    }
+
+    // 6. Income tax expense in P&L vs Section H / Section C Tax Assessed
+    if (ind.incomeTaxExpense !== null && ind.taxAssessed !== null) {
+      const taxProvisionGap = Math.abs(ind.incomeTaxExpense - ind.taxAssessed);
+      if (taxProvisionGap > 10_000) {
+        risks.push({
+          id: `risk_tax_prov_${ret.id}`,
+          severity: 'Low',
+          category: 'Tax Provision & Assessment',
+          title: 'P&L Tax Provision vs Assessed Tax Gap',
+          item: 'Income Tax Expense vs Assessed Tax',
+          yearsCompared: fy,
+          amountMovement: Number((ind.taxAssessed - ind.incomeTaxExpense).toFixed(2)),
+          percentMovement: null,
+          reason: 'P&L tax expense differs from Section C/H assessed tax',
+          supportingFigures: `P&L Tax: ${formatUgx(ind.incomeTaxExpense)} | Assessed: ${formatUgx(ind.taxAssessed)}`,
+          suggestedVerification: 'Review deferred tax and prior-year tax adjustments',
+        });
+      }
+    }
+  }
+
+  // Multi-year comparative indicators
+  for (let i = 1; i < sortedReturns.length; i++) {
+    const prev = sortedReturns[i - 1];
+    const curr = sortedReturns[i];
+    const prevInd = computeYearIndicators(prev);
+    const currInd = computeYearIndicators(curr);
+    const pairLabel = `${prev.metadata.financialYear} → ${curr.metadata.financialYear}`;
+
+    const salesMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.sales,
+      currInd.sales,
+      getEffectiveFieldStatus(prev.fields['prftLossCrdtTotSales']),
+      getEffectiveFieldStatus(curr.fields['prftLossCrdtTotSales'])
+    );
+    const invMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.inventory,
+      currInd.inventory,
+      getEffectiveFieldStatus(prev.fields['appFundTotalInventory']),
+      getEffectiveFieldStatus(curr.fields['appFundTotalInventory'])
+    );
+    const recMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.tradeReceivables,
+      currInd.tradeReceivables,
+      getEffectiveFieldStatus(prev.fields['appFundAcntRcvble']),
+      getEffectiveFieldStatus(curr.fields['appFundAcntRcvble'])
+    );
+    const payMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.tradePayables,
+      currInd.tradePayables,
+      getEffectiveFieldStatus(prev.fields['appFundSundryCrdtrs']),
+      getEffectiveFieldStatus(curr.fields['appFundSundryCrdtrs'])
+    );
+    const opExpMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.operatingExpenses,
+      currInd.operatingExpenses,
+      getEffectiveFieldStatus(prev.fields['prftLossTotalOprtnlExp']),
+      getEffectiveFieldStatus(curr.fields['prftLossTotalOprtnlExp'])
+    );
+    const otherExpMov = calculateMovement(
+      prev,
+      curr,
+      prevInd.otherExpenses,
+      currInd.otherExpenses,
+      getEffectiveFieldStatus(prev.fields['prftLossTotalOthrExpd']),
+      getEffectiveFieldStatus(curr.fields['prftLossTotalOthrExpd'])
+    );
+
+    // A. Stub-period warning if period lengths differ substantially across compared years
+    const dPrev = getPeriodDurationDays(prev.metadata.periodFrom, prev.metadata.periodTo);
+    const dCurr = getPeriodDurationDays(curr.metadata.periodFrom, curr.metadata.periodTo);
+    if (dPrev && dCurr && Math.abs(dPrev - dCurr) > 60) {
+      risks.push({
+        id: `risk_period_len_${prev.id}_${curr.id}`,
+        severity: 'Info',
+        category: 'Comparability Context',
+        title: `Unequal Period Lengths (${dPrev}d vs ${dCurr}d)`,
+        item: 'Return Period Duration',
+        yearsCompared: pairLabel,
+        amountMovement: null,
+        percentMovement: null,
+        reason: `${prev.metadata.financialYear} (${dPrev}d) vs ${curr.metadata.financialYear} (${dCurr}d); not annualized`,
+        supportingFigures: `${dPrev}d vs ${dCurr}d (${(dCurr / dPrev).toFixed(2)}x)`,
+        suggestedVerification: 'Compare monthly run-rates across periods',
+      });
+    }
+
+    // B. Inventory growth vs Sales growth
+    if (
+      invMov.percentChange !== null &&
+      salesMov.percentChange !== null &&
+      invMov.percentChange > salesMov.percentChange + 15
+    ) {
+      risks.push({
+        id: `risk_inv_vs_sales_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Working Capital & Revenue',
+        title: 'Inventory Growth Exceeds Sales Growth',
+        item: 'Total Inventory vs Sales',
+        yearsCompared: pairLabel,
+        amountMovement: invMov.absoluteChange,
+        percentMovement: invMov.percentChange,
+        reason: `Inventory ${formatPercent(invMov.percentChange)} vs Sales ${formatPercent(salesMov.percentChange)}`,
+        supportingFigures: `Inv: ${formatUgx(prevInd.inventory)} → ${formatUgx(currInd.inventory)} | Sales: ${formatUgx(prevInd.sales)} → ${formatUgx(currInd.sales)}`,
+        suggestedVerification: 'Review stock valuation, physical counts, and unrecorded sales',
+      });
+    }
+
+    // C. Trade Receivables / Debtors growth vs Sales growth
+    if (
+      recMov.percentChange !== null &&
+      salesMov.percentChange !== null &&
+      (recMov.percentChange > salesMov.percentChange + 20 || recMov.percentChange >= 50)
+    ) {
+      risks.push({
+        id: `risk_debtors_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Working Capital & Receivables',
+        title: 'Sharp Increase in Trade Receivables',
+        item: 'Trade Receivables (appFundAcntRcvble)',
+        yearsCompared: pairLabel,
+        amountMovement: recMov.absoluteChange,
+        percentMovement: recMov.percentChange,
+        reason: `Debtors ${formatPercent(recMov.percentChange)} vs Sales ${formatPercent(salesMov.percentChange)}`,
+        supportingFigures: `Debtors: ${formatUgx(prevInd.tradeReceivables)} → ${formatUgx(currInd.tradeReceivables)}`,
+        suggestedVerification: 'Inspect debtors ageing, credit terms, and related-party balances',
+      });
+    }
+
+    // D. Trade Payables sharp increase
+    if (payMov.percentChange !== null && payMov.percentChange >= 30 && (payMov.absoluteChange ?? 0) > 10_000_000) {
+      risks.push({
+        id: `risk_payables_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Working Capital & Payables',
+        title: 'Significant Increase in Trade Payables',
+        item: 'Trade Payables / Sundry Creditors',
+        yearsCompared: pairLabel,
+        amountMovement: payMov.absoluteChange,
+        percentMovement: payMov.percentChange,
+        reason: `Payables +${formatPercent(payMov.percentChange)} (${formatUgx(payMov.absoluteChange)})`,
+        supportingFigures: `Payables: ${formatUgx(prevInd.tradePayables)} → ${formatUgx(currInd.tradePayables)}`,
+        suggestedVerification: 'Verify creditor ageing and supplier confirmations',
+      });
+    }
+
+    // E. Large spikes in Operating or Other Expenses
+    if (opExpMov.percentChange !== null && opExpMov.percentChange >= 40) {
+      risks.push({
+        id: `risk_opexp_spike_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Operating Cost Trends',
+        title: 'Operating Expenses Spike',
+        item: 'Total Operating Expenses',
+        yearsCompared: pairLabel,
+        amountMovement: opExpMov.absoluteChange,
+        percentMovement: opExpMov.percentChange,
+        reason: `Operating expenses ${formatPercent(opExpMov.percentChange)} (${formatUgx(opExpMov.absoluteChange)})`,
+        supportingFigures: `${formatUgx(prevInd.operatingExpenses)} → ${formatUgx(currInd.operatingExpenses)}`,
+        suggestedVerification: 'Vouch top operating expense invoices',
+      });
+    }
+
+    if (otherExpMov.percentChange !== null && otherExpMov.percentChange >= 40) {
+      risks.push({
+        id: `risk_othrexp_spike_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Operating Cost Trends',
+        title: 'Itemized Other Expenses Spike',
+        item: 'Total Other Expenses (Schedule F)',
+        yearsCompared: pairLabel,
+        amountMovement: otherExpMov.absoluteChange,
+        percentMovement: otherExpMov.percentChange,
+        reason: `Other expenses ${formatPercent(otherExpMov.percentChange)} (${formatUgx(otherExpMov.absoluteChange)})`,
+        supportingFigures: `${formatUgx(prevInd.otherExpenses)} → ${formatUgx(currInd.otherExpenses)}`,
+        suggestedVerification: 'Review largest Other Expenses line items against vouchers',
+      });
+    }
+
+    // F. Declining profit margins despite rising sales
+    if (
+      salesMov.absoluteChange !== null &&
+      salesMov.absoluteChange > 0 &&
+      prevInd.grossProfitMarginPct !== null &&
+      currInd.grossProfitMarginPct !== null &&
+      currInd.grossProfitMarginPct < prevInd.grossProfitMarginPct - 1.5
+    ) {
+      const marginDrop = Number((currInd.grossProfitMarginPct - prevInd.grossProfitMarginPct).toFixed(2));
+      risks.push({
+        id: `risk_gp_margin_drop_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Profitability Margins',
+        title: 'Gross Profit Margin Compression',
+        item: 'Gross Profit Margin (%)',
+        yearsCompared: pairLabel,
+        amountMovement: null,
+        percentMovement: marginDrop,
+        reason: `GP margin ${marginDrop.toFixed(2)}pp while sales ${formatPercent(salesMov.percentChange)}`,
+        supportingFigures: `GP%: ${prevInd.grossProfitMarginPct}% → ${currInd.grossProfitMarginPct}%`,
+        suggestedVerification: 'Review cost of sales pricing and stock valuation',
+      });
+    }
+
+    if (
+      salesMov.absoluteChange !== null &&
+      salesMov.absoluteChange > 0 &&
+      prevInd.netProfitMarginPct !== null &&
+      currInd.netProfitMarginPct !== null &&
+      currInd.netProfitMarginPct < prevInd.netProfitMarginPct - 0.5
+    ) {
+      const npmDrop = Number((currInd.netProfitMarginPct - prevInd.netProfitMarginPct).toFixed(2));
+      risks.push({
+        id: `risk_npm_drop_${prev.id}_${curr.id}`,
+        severity: 'Low',
+        category: 'Profitability Margins',
+        title: 'Net Profit Margin Contraction',
+        item: 'Net Profit Margin (%)',
+        yearsCompared: pairLabel,
+        amountMovement: null,
+        percentMovement: npmDrop,
+        reason: `Net margin ${prevInd.netProfitMarginPct}% → ${currInd.netProfitMarginPct}%`,
+        supportingFigures: `PAT: ${formatUgx(prevInd.profitAfterTax)} → ${formatUgx(currInd.profitAfterTax)}`,
+        suggestedVerification: 'Check expense growth and effective tax rate',
+      });
+    }
+
+    // G. Persistent losses check
+    if (
+      prevInd.profitBeforeTax !== null &&
+      currInd.profitBeforeTax !== null &&
+      prevInd.profitBeforeTax < 0 &&
+      currInd.profitBeforeTax < 0
+    ) {
+      risks.push({
+        id: `risk_persistent_loss_${prev.id}_${curr.id}`,
+        severity: 'High',
+        category: 'Loss Continuity',
+        title: 'Consecutive Accounting Losses',
+        item: 'Profit / (Loss) Before Tax',
+        yearsCompared: pairLabel,
+        amountMovement: currInd.profitBeforeTax,
+        percentMovement: null,
+        reason: 'Negative PBT across consecutive years',
+        supportingFigures: `${prev.metadata.financialYear}: ${formatUgx(prevInd.profitBeforeTax)} | ${curr.metadata.financialYear}: ${formatUgx(currInd.profitBeforeTax)}`,
+        suggestedVerification: 'Review funding sources, transfer pricing, and loss carryforwards',
+      });
+    }
+  }
+
+  // Surface failed reconciliations as preliminary compliance risk indicators too
+  const failedRecons = reconChecks.filter((r) => r.status === 'Failed');
+  for (const fr of failedRecons) {
+    risks.push({
+      id: `risk_from_recon_${fr.id}`,
+      severity: 'High',
+      category: 'Reconciliation Discrepancy',
+      title: `Failed Reconciliation: ${fr.checkName}`,
+      item: fr.checkName,
+      yearsCompared: fr.financialYear,
+      amountMovement: fr.difference,
+      percentMovement: null,
+      reason: fr.details,
+      supportingFigures: `${fr.leftLabel}: ${formatUgx(fr.leftValue)} vs ${fr.rightLabel}: ${formatUgx(fr.rightValue)}`,
+      suggestedVerification: 'Reconcile against audited financial statements',
+    });
+  }
+
+  // Sort High -> Medium -> Low -> Info
+  const order: Record<RiskFlag['severity'], number> = { High: 0, Medium: 1, Low: 2, Info: 3 };
+  return risks.sort((a, b) => order[a.severity] - order[b.severity]);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "URA Financial Statements Extractor and Tax Analysis System",
+  "description": "Uganda Revenue Authority (URA) income tax return HTML extraction, multi-year financial statement comparison, tax computation & wear and tear analysis, compliance risk flagging, reconciliation validation, and 13-sheet Excel workbook export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

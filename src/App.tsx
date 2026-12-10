@@ -1,0 +1,631 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  LayoutDashboard,
+  Upload,
+  Building2,
+  Scale,
+  TrendingUp,
+  Banknote,
+  Layers,
+  Calculator,
+  Wrench,
+  ArrowLeftRight,
+  AlertTriangle,
+  CheckSquare,
+  FileSpreadsheet,
+  Menu,
+  X,
+  Download,
+} from 'lucide-react';
+import type {
+  AppView,
+  AuditLogEntry,
+  DisplayMode,
+  ExcelExportOptions,
+  ExtractedField,
+  OpeningClosingNoteState,
+  ParsedReturn,
+  ReturnMetadata,
+  RiskReviewState,
+  TaxpayerWorkspace,
+} from './types/ura';
+import { sortReturnsChronologically } from './engine/comparativeEngine';
+import { runReconciliationChecks, runRiskAnalysis } from './engine/riskAndValidationEngine';
+import {
+  buildCashFlowStatements,
+  buildChangesInEquity,
+  buildOpeningClosingChecks,
+  buildReportValidationSummary,
+} from './engine/financialStatementsEngine';
+import { downloadExcelWorkbook } from './engine/excelExporter';
+import {
+  applyFieldManualOverride,
+  applyMetadataOverride,
+  createAuditEntry,
+  loadActiveTaxpayerId,
+  loadAuditLog,
+  loadSampleUraReturns,
+  loadWorkspaces,
+  saveActiveTaxpayerId,
+  saveAuditLog,
+  saveWorkspaces,
+  updateContinuityNoteState,
+  updateRiskReviewState,
+  upsertReturnIntoWorkspaces,
+} from './engine/storage';
+import { HomeDashboardView, ExportExcelView } from './components/DashboardAndExportViews';
+import { ComparativeStatementView } from './components/ComparativeStatementView';
+import {
+  CashFlowStatementView,
+  ChangesInEquityView,
+  OpeningClosingChecksView,
+} from './components/FinancialStatementsViews';
+import {
+  TaxComputationView,
+  WearAndTearView,
+} from './components/TaxComputationAndWearTearView';
+import { RiskAnalysisView, ReconciliationView } from './components/RiskAndReconViews';
+import {
+  TaxpayerProfileView,
+  UploadReturnsView,
+} from './components/UploadAndProfileViews';
+import { SourceTraceDrawer } from './components/SourceTraceDrawer';
+
+const NAV_ITEMS: Array<{
+  id: AppView;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'dashboard', label: 'Taxpayer Overview', icon: LayoutDashboard },
+  { id: 'upload', label: 'Upload Returns', icon: Upload },
+  { id: 'profile', label: 'Taxpayer Profile', icon: Building2 },
+  { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
+  { id: 'profit-loss', label: 'Profit & Loss', icon: TrendingUp },
+  { id: 'cash-flows', label: 'Statement of Cash Flows', icon: Banknote },
+  { id: 'changes-equity', label: 'Changes in Equity', icon: Layers },
+  { id: 'tax-computation', label: 'Tax Computation', icon: Calculator },
+  { id: 'wear-tear', label: 'Wear & Tear', icon: Wrench },
+  { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
+  { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
+  { id: 'risk-analysis', label: 'Tax Risk Indicators', icon: AlertTriangle },
+  { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
+];
+
+export default function App() {
+  const [workspaces, setWorkspaces] = useState<TaxpayerWorkspace[]>(() => loadWorkspaces());
+  const [activeTaxpayerId, setActiveTaxpayerId] = useState<string | null>(() => {
+    const saved = loadActiveTaxpayerId();
+    const loaded = loadWorkspaces();
+    if (saved && loaded.some((w) => w.id === saved)) return saved;
+    return loaded[0]?.id ?? null;
+  });
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(() => loadAuditLog());
+  const [activeView, setActiveView] = useState<AppView>('dashboard');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('clean');
+  const [exportOptions, setExportOptions] = useState<ExcelExportOptions>({
+    includeTechnicalAuditTrail: false,
+    includeTinInHeaders: false,
+  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Source traceability drawer state
+  const [inspected, setInspected] = useState<{
+    field: ExtractedField;
+    financialYear: string;
+    returnId: string;
+  } | null>(null);
+
+  useEffect(() => {
+    saveWorkspaces(workspaces);
+  }, [workspaces]);
+
+  useEffect(() => {
+    saveActiveTaxpayerId(activeTaxpayerId);
+  }, [activeTaxpayerId]);
+
+  useEffect(() => {
+    saveAuditLog(auditLog);
+  }, [auditLog]);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeTaxpayerId) || workspaces[0] || null,
+    [workspaces, activeTaxpayerId]
+  );
+
+  const sortedReturns = useMemo(
+    () => (activeWorkspace ? sortReturnsChronologically(activeWorkspace.returns) : []),
+    [activeWorkspace]
+  );
+
+  const reconChecks = useMemo(
+    () => runReconciliationChecks(sortedReturns),
+    [sortedReturns]
+  );
+
+  const risks = useMemo(
+    () => runRiskAnalysis(sortedReturns, reconChecks),
+    [sortedReturns, reconChecks]
+  );
+
+  const openingClosingChecks = useMemo(
+    () => buildOpeningClosingChecks(sortedReturns, activeWorkspace?.continuityNotes || {}),
+    [sortedReturns, activeWorkspace?.continuityNotes]
+  );
+
+  const cashFlowStatements = useMemo(
+    () => buildCashFlowStatements(sortedReturns),
+    [sortedReturns]
+  );
+
+  const changesInEquity = useMemo(
+    () => buildChangesInEquity(sortedReturns),
+    [sortedReturns]
+  );
+
+  const validationSummary = useMemo(
+    () =>
+      buildReportValidationSummary(
+        sortedReturns,
+        reconChecks,
+        openingClosingChecks,
+        cashFlowStatements,
+        changesInEquity
+      ),
+    [sortedReturns, reconChecks, openingClosingChecks, cashFlowStatements, changesInEquity]
+  );
+
+  const appendLogs = (entries: AuditLogEntry[]) => {
+    setAuditLog((prev) => [...entries, ...prev].slice(0, 250));
+  };
+
+  const handleReturnsParsed = (parsedList: ParsedReturn[]) => {
+    let nextWs = [...workspaces];
+    let lastSelectedId = activeTaxpayerId;
+    const newLogs: AuditLogEntry[] = [];
+
+    for (const parsed of parsedList) {
+      const res = upsertReturnIntoWorkspaces(nextWs, parsed);
+      nextWs = res.updated;
+      lastSelectedId = res.workspaceId;
+      newLogs.push(
+        createAuditEntry(
+          'upload',
+          parsed.metadata.tin,
+          parsed.metadata.taxpayerName,
+          `Uploaded and extracted ${parsed.fileName} (FY ${parsed.metadata.financialYear}, ${parsed.orderedFields.length} fields).`,
+          { returnId: parsed.id, financialYear: parsed.metadata.financialYear }
+        )
+      );
+    }
+
+    setWorkspaces(nextWs);
+    setActiveTaxpayerId(lastSelectedId);
+    appendLogs(newLogs);
+    if (activeView === 'upload' && parsedList.length > 0) {
+      setActiveView('dashboard');
+    }
+  };
+
+  const handleLoadSampleReturns = async () => {
+    const sampleReturns = await loadSampleUraReturns();
+    handleReturnsParsed(sampleReturns);
+  };
+
+  const handleUpdateMetadata = (
+    returnId: string,
+    patch: Partial<ReturnMetadata>,
+    reason: string
+  ) => {
+    if (!activeWorkspace) return;
+    setWorkspaces((prev) =>
+      applyMetadataOverride(prev, activeWorkspace.id, returnId, patch, reason)
+    );
+    appendLogs([
+      createAuditEntry(
+        'correction',
+        patch.tin || activeWorkspace.tin,
+        patch.taxpayerName || activeWorkspace.name,
+        `Updated metadata for return (${reason}).`,
+        { returnId, financialYear: patch.financialYear }
+      ),
+    ]);
+  };
+
+  const handleApplyFieldOverride = (
+    fieldKey: string,
+    value: number | null,
+    note: string
+  ) => {
+    if (!activeWorkspace || !inspected) return;
+    setWorkspaces((prev) =>
+      applyFieldManualOverride(
+        prev,
+        activeWorkspace.id,
+        inspected.returnId,
+        fieldKey,
+        value,
+        note
+      )
+    );
+    appendLogs([
+      createAuditEntry(
+        'correction',
+        activeWorkspace.tin,
+        activeWorkspace.name,
+        `${value === null ? 'Reverted' : 'Overrode'} field "${inspected.field.label}" (${inspected.financialYear}) ${value !== null ? `to UGX ${value}` : ''}. Note: ${note}`,
+        { returnId: inspected.returnId, financialYear: inspected.financialYear }
+      ),
+    ]);
+  };
+
+  const handleDeleteReturn = (returnId: string) => {
+    if (!activeWorkspace) return;
+    const targetRet = activeWorkspace.returns.find((r) => r.id === returnId);
+    setWorkspaces((prev) => {
+      const mapped = prev
+        .map((w) => {
+          if (w.id !== activeWorkspace.id) return w;
+          return { ...w, returns: w.returns.filter((r) => r.id !== returnId) };
+        })
+        .filter((w) => w.returns.length > 0);
+      if (!mapped.some((w) => w.id === activeTaxpayerId)) {
+        setActiveTaxpayerId(mapped[0]?.id ?? null);
+      }
+      return mapped;
+    });
+    if (targetRet) {
+      appendLogs([
+        createAuditEntry(
+          'delete',
+          activeWorkspace.tin,
+          activeWorkspace.name,
+          `Removed return ${targetRet.fileName} (FY ${targetRet.metadata.financialYear}).`,
+          { returnId, financialYear: targetRet.metadata.financialYear }
+        ),
+      ]);
+    }
+  };
+
+  const handleSaveRiskReview = (review: RiskReviewState) => {
+    if (!activeWorkspace) return;
+    setWorkspaces((prev) => updateRiskReviewState(prev, activeWorkspace.id, review));
+    appendLogs([
+      createAuditEntry(
+        'risk_review',
+        activeWorkspace.tin,
+        activeWorkspace.name,
+        `Risk indicator ${review.reviewed ? 'marked reviewed' : 'updated'}${review.comment ? `: ${review.comment}` : ''}.`
+      ),
+    ]);
+  };
+
+  const handleSaveContinuityNote = (note: OpeningClosingNoteState) => {
+    if (!activeWorkspace) return;
+    setWorkspaces((prev) => updateContinuityNoteState(prev, activeWorkspace.id, note));
+    appendLogs([
+      createAuditEntry(
+        'correction',
+        activeWorkspace.tin,
+        activeWorkspace.name,
+        `Recorded opening/closing continuity note (${note.explanationAdjustment || note.reviewComments}).`
+      ),
+    ]);
+  };
+
+  const handleExportWorkbook = async (opts: ExcelExportOptions = exportOptions) => {
+    if (!activeWorkspace) return;
+    const fileName = await downloadExcelWorkbook(activeWorkspace, opts);
+    appendLogs([
+      createAuditEntry(
+        'export',
+        activeWorkspace.tin,
+        activeWorkspace.name,
+        `Exported ${opts.includeTechnicalAuditTrail ? '13-worksheet (with Audit Trail)' : '11-worksheet'} Excel workbook (${fileName}).`
+      ),
+    ]);
+  };
+
+  const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeView)?.label || 'Taxpayer Overview';
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+          <div>
+            <div className="text-sm font-bold tracking-tight text-slate-900">
+              URA Tax Analysis
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Financial Statements & Compliance
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Taxpayer Switcher */}
+        <div className="border-b border-slate-200 p-3">
+          <label className="block text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+            Active Taxpayer Workspace
+          </label>
+          {workspaces.length === 0 ? (
+            <div className="mt-1.5 text-xs text-slate-500">No taxpayer loaded yet</div>
+          ) : (
+            <select
+              value={activeWorkspace?.id || ''}
+              onChange={(e) => setActiveTaxpayerId(e.target.value)}
+              className="mt-1.5 w-full rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
+            >
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {displayMode === 'detailed' ? `${w.name} (${w.tin})` : w.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveView(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500">
+          Local browser processing · UGX
+        </div>
+      </aside>
+
+      {/* Main Content Viewport */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar Contract */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="truncate text-xs text-slate-500">
+              <span>URA Tax Analysis</span>
+              {activeWorkspace && (
+                <>
+                  <span className="mx-1.5 text-slate-300">/</span>
+                  <span className="font-medium text-slate-700">{activeWorkspace.name}</span>
+                </>
+              )}
+              <span className="mx-1.5 text-slate-300">/</span>
+              <span className="font-semibold text-slate-900">{activeNavLabel}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Clean vs Detailed Mode Switch */}
+            <div
+              className="hidden sm:flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[11px]"
+              role="group"
+              aria-label="Display mode"
+            >
+              <button
+                type="button"
+                onClick={() => setDisplayMode('clean')}
+                className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
+                  displayMode === 'clean'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Clean Report View
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisplayMode('detailed')}
+                className={`rounded px-2.5 py-1 font-medium whitespace-nowrap ${
+                  displayMode === 'detailed'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Detailed Review View
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveView('upload')}
+              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Upload Returns
+            </button>
+            {activeWorkspace && sortedReturns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleExportWorkbook(exportOptions)}
+                className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Excel
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-6">
+          {activeView === 'dashboard' && (
+            <HomeDashboardView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              risks={risks}
+              reconChecks={reconChecks}
+              openingClosingChecks={openingClosingChecks}
+              displayMode={displayMode}
+              onNavigate={setActiveView}
+              onLoadSampleReturns={handleLoadSampleReturns}
+            />
+          )}
+
+          {activeView === 'upload' && (
+            <UploadReturnsView
+              onReturnsParsed={handleReturnsParsed}
+              onLoadSampleReturns={handleLoadSampleReturns}
+              activeWorkspace={activeWorkspace}
+            />
+          )}
+
+          {activeView === 'profile' && (
+            <TaxpayerProfileView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              auditLog={auditLog}
+              displayMode={displayMode}
+              onUpdateMetadata={handleUpdateMetadata}
+              onDeleteReturn={handleDeleteReturn}
+            />
+          )}
+
+          {activeView === 'balance-sheet' && (
+            <ComparativeStatementView
+              statementType="Balance Sheet"
+              sortedReturns={sortedReturns}
+              displayMode={displayMode}
+              onInspectField={(field, financialYear, returnId) =>
+                setInspected({ field, financialYear, returnId })
+              }
+            />
+          )}
+
+          {activeView === 'profit-loss' && (
+            <ComparativeStatementView
+              statementType="Profit and Loss"
+              sortedReturns={sortedReturns}
+              displayMode={displayMode}
+              onInspectField={(field, financialYear, returnId) =>
+                setInspected({ field, financialYear, returnId })
+              }
+            />
+          )}
+
+          {activeView === 'cash-flows' && (
+            <CashFlowStatementView
+              statements={cashFlowStatements}
+              sortedReturns={sortedReturns}
+            />
+          )}
+
+          {activeView === 'changes-equity' && (
+            <ChangesInEquityView
+              equityYears={changesInEquity}
+              sortedReturns={sortedReturns}
+            />
+          )}
+
+          {activeView === 'tax-computation' && (
+            <TaxComputationView
+              sortedReturns={sortedReturns}
+              displayMode={displayMode}
+              onInspectField={(field, financialYear, returnId) =>
+                setInspected({ field, financialYear, returnId })
+              }
+            />
+          )}
+
+          {activeView === 'wear-tear' && (
+            <WearAndTearView
+              sortedReturns={sortedReturns}
+              displayMode={displayMode}
+              onInspectField={(field, financialYear, returnId) =>
+                setInspected({ field, financialYear, returnId })
+              }
+            />
+          )}
+
+          {activeView === 'opening-closing' && (
+            <OpeningClosingChecksView
+              checks={openingClosingChecks}
+              sortedReturns={sortedReturns}
+              onSaveContinuityNote={handleSaveContinuityNote}
+            />
+          )}
+
+          {activeView === 'risk-analysis' && (
+            <RiskAnalysisView
+              sortedReturns={sortedReturns}
+              risks={risks}
+              riskReviews={activeWorkspace?.riskReviews || {}}
+              displayMode={displayMode}
+              onSaveReview={handleSaveRiskReview}
+            />
+          )}
+
+          {activeView === 'reconciliation' && (
+            <ReconciliationView
+              checks={reconChecks}
+              sortedReturns={sortedReturns}
+              cashFlows={cashFlowStatements}
+              displayMode={displayMode}
+            />
+          )}
+
+          {activeView === 'export' && (
+            <ExportExcelView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              validationSummary={validationSummary}
+              exportOptions={exportOptions}
+              onChangeExportOptions={setExportOptions}
+              onExportWorkbook={handleExportWorkbook}
+            />
+          )}
+        </main>
+      </div>
+
+      <SourceTraceDrawer
+        isOpen={Boolean(inspected)}
+        onClose={() => setInspected(null)}
+        field={
+          inspected && activeWorkspace
+            ? activeWorkspace.returns
+                .find((r) => r.id === inspected.returnId)
+                ?.fields[inspected.field.key] ?? inspected.field
+            : null
+        }
+        financialYear={inspected?.financialYear || ''}
+        onApplyOverride={handleApplyFieldOverride}
+      />
+    </div>
+  );
+}
