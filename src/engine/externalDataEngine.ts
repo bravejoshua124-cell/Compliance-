@@ -89,7 +89,6 @@ export async function importExternalFile(file: File, source: ExternalSourceType)
 
   const missingTin = transactions.filter((item) => !item.taxpayerTin || !item.counterpartyTin).length;
   if (missingTin) warnings.push(`${missingTin} row(s) have incomplete TINs and cannot be reliably matched.`);
-  if (isNaN(transactions.length)) warnings.push('The imported row count could not be validated.');
   return {
     id: crypto.randomUUID(), source, fileName: file.name, importedAt: new Date().toISOString(),
     rowCount: transactions.length, warnings, transactions, rawHeaders, rawRows,
