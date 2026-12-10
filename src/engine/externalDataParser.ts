@@ -120,7 +120,7 @@ function parseFlexibleDateToDmy(val: unknown): string | null {
   }
   const s = String(val).trim();
   // DD/MM/YYYY or DD-MM-YYYY
-  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
   if (m) {
     const p1 = Number(m[1]);
     const p2 = Number(m[2]);
@@ -228,7 +228,13 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
     return 'efris_sales';
   }
   if (/wht|withhold/i.test(combined)) {
-    if (/purchas|supplier|payee|expense|paid\s*to/i.test(combined) && !/sales|receipt|agent|withheld\s*by/i.test(combined)) {
+    const purchaseFile = /purchase|payables|supplier\s*payments/i.test(fileName);
+    const thirdPartySupplierExtract =
+      /supplier\s*identification\s*number/i.test(combined) &&
+      /taxpayer\s*identification\s*number/i.test(combined);
+    if (purchaseFile) return 'wht_purchases';
+    if (thirdPartySupplierExtract) return 'wht_sales';
+    if (/purchas|payee|expense|paid\s*to/i.test(combined) && !/sales|receipt|agent|withheld\s*by/i.test(combined)) {
       return 'wht_purchases';
     }
     return 'wht_sales';
