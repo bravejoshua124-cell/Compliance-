@@ -80,9 +80,8 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
   return (
     <div className="space-y-4">
       <div className="border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
-        <span className="font-semibold text-slate-900">Preliminary Risk Indicators:</span>{' '}
-        Automated analytical signals for tax officer verification against supporting schedules and
-        invoices.
+        <span className="font-semibold text-slate-900">Officer Findings Register:</span>{' '}
+        Automated risk indicators are preliminary examination leads. Record evidence requested, taxpayer explanations, officer conclusions and follow-up actions before closing an issue.
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white px-4 py-3">
