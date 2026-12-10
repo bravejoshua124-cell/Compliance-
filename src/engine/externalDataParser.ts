@@ -334,14 +334,14 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
   const taxpayerNameCol = sourceType === 'efris_sales'
-    ? findBestHeaderCol(headers, [/^legal\\s*name$/i, /seller\\s*name/i])
+    ? findBestHeaderCol(headers, [/^legal\s*name$/i, /seller\s*name/i])
     : sourceType === 'efris_purchases'
-    ? findBestHeaderCol(headers, [/tax\\s*payer\\s*buyer\\s*name/i, /buyer\\s*name/i])
+    ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer\s*name/i])
     : sourceType === 'wht_sales'
-    ? findBestHeaderCol(headers, [/^supplier\\s*name$/i])
+    ? findBestHeaderCol(headers, [/^supplier\s*name$/i])
     : sourceType === 'wht_purchases'
-    ? findBestHeaderCol(headers, [/^taxpayer\\s*name$/i])
-    : findBestHeaderCol(headers, [/taxpayer\\s*name|supplier\\s*name|seller\\s*name/i]);
+    ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i])
+    : findBestHeaderCol(headers, [/taxpayer\s*name|supplier\s*name|seller\s*name/i]);
   const counterpartyTinCol = sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'efris_purchases'
