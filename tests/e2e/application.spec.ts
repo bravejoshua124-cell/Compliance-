@@ -62,7 +62,7 @@ test.describe('URA analysis application', () => {
     await expect(page.locator('aside')).toHaveClass(/translate-x-0/);
     await expect(page.getByRole('navigation')).toBeVisible();
     expect(await page.evaluate(() => window.scrollX)).toBe(0);
-    await page.screenshot({ path: 'test-results/mobile-navigation-open.png', fullPage: true });
+    await page.screenshot({ path: 'test-results/mobile-navigation-open.png', fullPage: false });
     const mobileDetailed = page.getByRole('button', { name: 'Detailed', exact: true });
     await mobileDetailed.click();
     await expect(mobileDetailed).toHaveClass(/bg-slate-900/);
@@ -75,6 +75,6 @@ test.describe('URA analysis application', () => {
     await expect(
       page.getByRole('heading', { name: 'Upload URA Income Tax Return HTML Files' })
     ).toBeVisible();
-    await page.screenshot({ path: 'test-results/upload-mobile.png', fullPage: true });
+    await page.screenshot({ path: 'test-results/upload-mobile.png', fullPage: false });
   });
 });
