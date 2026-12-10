@@ -102,7 +102,7 @@ test('Excel export contains 11 standard sheets and optional audit trail sheets',
   const bytes=await buildExcelWorkbookBuffer(workspace,{includeTechnicalAuditTrail:true,includeTinInHeaders:false});
   const wb=new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(bytes));
   const standard=['Cover and Summary','Statement of Cash Flows','Statement of Changes in Equity',
-    'Balance Sheet','Profit and Loss','Tax Computation','Wear and Tear','Other Expenses',
+    'Comparative Balance Sheet','Comparative Profit and Loss','Tax Computation','Wear and Tear','Other Expenses',
     'Opening-Closing Balance Checks','Reconciliation Checks','Tax Risk Indicators'];
   for(const name of standard) assert.ok(wb.getWorksheet(name),'missing standard sheet: '+name);
   assert.ok(wb.getWorksheet('Taxpayer Metadata'));
