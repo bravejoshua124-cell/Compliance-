@@ -889,6 +889,15 @@ export function parseUraHtmlString(
   );
 
   // Schedule 2 Part 3: Wear & Tear Classes
+  const wearPeriodStart = periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const wearPeriodStartTimestamp =
+    wearPeriodStart !== null
+      ? Date.UTC(Number(wearPeriodStart[3]), Number(wearPeriodStart[2]) - 1, Number(wearPeriodStart[1]))
+      : null;
+  const threeClassWearRegime =
+    wearPeriodStartTimestamp !== null && wearPeriodStartTimestamp >= Date.UTC(2021, 6, 1);
+  const fourClassWearRegime =
+    wearPeriodStartTimestamp !== null && wearPeriodStartTimestamp < Date.UTC(2021, 6, 1);
   const classDefs: Array<{
     classKey: WearAndTearClassRow['classKey'];
     suffix: string;
@@ -896,10 +905,37 @@ export function parseUraHtmlString(
     rateLabel: string;
   }> = [
     { classKey: '40', suffix: '40', className: 'Class I - Computers & Data Handling Equipment', rateLabel: '40%' },
-    { classKey: '35', suffix: '35', className: 'Class II - Automobiles, Plant & Machinery (Heavy)', rateLabel: '35%' },
-    { classKey: '30', suffix: '30', className: 'Class III - Office Furniture, Fixtures & General Plant', rateLabel: '30%' },
-    { classKey: '20', suffix: '20', className: 'Class IV - Railroad, Ships, Aircraft & Other', rateLabel: '20%' },
-    { classKey: 'Total', suffix: 'Total', className: 'Total Wear & Tear Schedule (Classes I–IV)', rateLabel: 'Total' },
+    {
+      classKey: '35',
+      suffix: '35',
+      className: threeClassWearRegime
+        ? 'Class II - Plant & Machinery used in Farming, Manufacturing & Mining'
+        : fourClassWearRegime
+        ? 'Class II - Automobiles, Smaller Goods Vehicles & Construction Equipment'
+        : 'Class II - Verify asset category and return period',
+      rateLabel: threeClassWearRegime ? '30%' : fourClassWearRegime ? '35%' : 'Verify period',
+    },
+    {
+      classKey: '30',
+      suffix: '30',
+      className: threeClassWearRegime
+        ? 'Class III - Other Depreciable Assets'
+        : fourClassWearRegime
+        ? 'Class III - Heavy Vehicles, Tractors, Trailers & Qualifying Plant'
+        : 'Class III - Verify asset category and return period',
+      rateLabel: threeClassWearRegime ? '20%' : fourClassWearRegime ? '30%' : 'Verify period',
+    },
+    {
+      classKey: '20',
+      suffix: '20',
+      className: threeClassWearRegime
+        ? 'Legacy Class IV Column - Classification Review'
+        : fourClassWearRegime
+        ? 'Class IV - Railroad, Ships, Aircraft & Other'
+        : 'Class IV - Verify whether this legacy column applies',
+      rateLabel: threeClassWearRegime ? 'Legacy / Review' : fourClassWearRegime ? '20%' : 'Verify period',
+    },
+    { classKey: 'Total', suffix: 'Total', className: threeClassWearRegime ? 'Total Wear & Tear Schedule (Three Statutory Classes)' : fourClassWearRegime ? 'Total Wear & Tear Schedule (Classes I–IV)' : 'Total Wear & Tear Schedule (Verify Applicable Regime)', rateLabel: 'Total' },
   ];
 
   const wearAndTearClasses: WearAndTearClassRow[] = classDefs.map((cd) => ({
@@ -1167,7 +1203,9 @@ export function parseSpreadsheetReturn(
     { re: /profit\s*before\s*tax|pbt/i, key: 'prftLossProfitBfrTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
     { re: /income\s*tax\s*expense|tax\s*expense/i, key: 'prftLossProvIncmTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
     { re: /profit\s*after\s*tax|net\s*profit|pat/i, key: 'prftLossProfitAfterTax', section: 'Profit and Loss', subsection: 'Profit & Appropriations' },
-    { re: /inventory|closing\s*stock|stock/i, key: 'appFundTotalInventory', section: 'Balance Sheet', subsection: 'Current Assets' },
+    { re: /^opening\s+(?:stock|inventory)$/i, key: 'prftLossOpenStock', section: 'Profit and Loss', subsection: 'Cost of Sales' },
+    { re: /^closing\s+(?:stock|inventory)$/i, key: 'prftLossClsStock', section: 'Profit and Loss', subsection: 'Cost of Sales' },
+    { re: /^(?:inventory|stock)(?:\s+on\s+hand)?$/i, key: 'appFundTotalInventory', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /trade\s*receivables|debtors|accounts\s*receivable/i, key: 'appFundAcntRcvble', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /cash\s*(and|&)?\s*bank/i, key: 'appFundTotBalAvailable', section: 'Balance Sheet', subsection: 'Current Assets' },
     { re: /total\s*current\s*assets/i, key: 'appFundTotCurrAsset', section: 'Balance Sheet', subsection: 'Current Assets' },
@@ -1180,7 +1218,8 @@ export function parseSpreadsheetReturn(
     { key: 'srcFundSourceOfFund', re: /total\s*equity\s*and\s*liabilities|total\s*source\s*of\s*funds/i, section: 'Balance Sheet', subsection: 'Source of Funds Summary' },
   ];
 
-  let detectedTin = defaultMeta?.tin || 'SUPPORTING-TIN';
+  const fileIdentity = fileName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) || 'unnamed-file';
+  let detectedTin = defaultMeta?.tin || 'SUPPORTING-' + fileIdentity;
   let detectedName = defaultMeta?.taxpayerName || fileName.replace(/\.(xlsx|xls|csv)$/i, '');
   let detectedFy = defaultMeta?.financialYear || 'Unknown FY';
 
@@ -1229,6 +1268,28 @@ export function parseSpreadsheetReturn(
     }
   }
 
+  let spreadsheetSortDateIso = '1900-01-01';
+  const fiscalYearMatch = detectedFy.match(/(20\d{2})\s*\/\s*(\d{2}|20\d{2})/);
+  const calendarYearMatch = detectedFy.match(/^(?:FY\s*)?(20\d{2})$/i);
+  if (fiscalYearMatch) {
+    const startYear = Number(fiscalYearMatch[1]);
+    const suffix = fiscalYearMatch[2];
+    let endYear = suffix.length === 2
+      ? Math.floor(startYear / 100) * 100 + Number(suffix)
+      : Number(suffix);
+    if (endYear < startYear) endYear += 100;
+    spreadsheetSortDateIso = String(endYear) + '-06-30';
+  } else if (calendarYearMatch) {
+    spreadsheetSortDateIso = calendarYearMatch[1] + '-12-31';
+  }
+
+  if (detectedTin.startsWith('SUPPORTING-')) {
+    warnings.push('TIN was not identified in the spreadsheet or active taxpayer profile. A file-specific placeholder is used to prevent unrelated files being grouped under one false TIN; confirm the actual TIN in Taxpayer Profile.');
+  }
+  if (detectedFy === 'Unknown FY') {
+    warnings.push('Financial year was not identified. Confirm the reporting period and financial year before using comparative analysis.');
+  }
+
   return {
     id: `${detectedTin}_${detectedFy}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     fileName,
@@ -1247,7 +1308,7 @@ export function parseSpreadsheetReturn(
       periodFrom: '',
       periodTo: '',
       financialYear: detectedFy,
-      sortDateIso: '2025-06-30',
+      sortDateIso: spreadsheetSortDateIso,
       refId: '',
       taxPayerId: '',
       balanceSheetAsOn: detectedFy,

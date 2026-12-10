@@ -416,25 +416,31 @@ export function computeYearIndicators(ret: ParsedReturn): DashboardYearIndicator
   const v = (key: string) => getEffectiveFieldValue(ret.fields[key]);
 
   const fixedNbv = v('appFundDeprNetValFixAsset');
-  const investments = v('appFundTotalInvest') ?? 0;
+  const investments = v('appFundTotalInvest');
   const currentAssets = v('appFundTotCurrAsstLoanAdvncs') ?? v('appFundTotCurrAsset');
-  const deferredTaxAsset = v('appFundDefrdTaxAsset') ?? 0;
+  const deferredTaxAsset = v('appFundDefrdTaxAsset');
 
+  // Derived totals are only calculated when every required component is available.
+  // A missing / unextracted component must never be silently treated as UGX 0.
   const grossAssets =
-    fixedNbv !== null && currentAssets !== null
+    fixedNbv !== null &&
+    investments !== null &&
+    currentAssets !== null &&
+    deferredTaxAsset !== null
       ? Number((fixedNbv + investments + currentAssets + deferredTaxAsset).toFixed(2))
       : null;
 
   const currentLiabilities = v('appFundTotCurrLiabProvision') ?? v('appFundTotCurrLiab');
-  const loanFunds = v('srcFundTotLoanFund') ?? 0;
-  const deferredTaxLiab = v('srcFundDfrdTaxLiability') ?? 0;
+  const loanFunds = v('srcFundTotLoanFund');
+  const deferredTaxLiab = v('srcFundDfrdTaxLiability');
   const totalLiabilities =
-    currentLiabilities !== null
+    currentLiabilities !== null && loanFunds !== null && deferredTaxLiab !== null
       ? Number((currentLiabilities + loanFunds + deferredTaxLiab).toFixed(2))
       : null;
 
+  const reportedWorkingCapital = v('appFundNetCurrAsset');
   const workingCapital =
-    v('appFundNetCurrAsset') ??
+    reportedWorkingCapital ??
     (currentAssets !== null && currentLiabilities !== null
       ? Number((currentAssets - currentLiabilities).toFixed(2))
       : null);
@@ -451,8 +457,8 @@ export function computeYearIndicators(ret: ParsedReturn): DashboardYearIndicator
   const adminExp = v('prftLossTotalAdminExp');
   const finExp = v('prftLossTotalFinclExp');
   const totalExpensesExclCos =
-    opExp !== null || otherExp !== null || adminExp !== null || finExp !== null
-      ? Number(((opExp ?? 0) + (otherExp ?? 0) + (adminExp ?? 0) + (finExp ?? 0)).toFixed(2))
+    opExp !== null && otherExp !== null && adminExp !== null && finExp !== null
+      ? Number((opExp + otherExp + adminExp + finExp).toFixed(2))
       : null;
 
   const pbt = v('prftLossProfitBfrTax');

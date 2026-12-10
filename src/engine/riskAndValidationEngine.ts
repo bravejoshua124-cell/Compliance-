@@ -104,13 +104,17 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // 3. Inventory component & closing stock cross-check
       const invTotal = v('appFundTotalInventory');
-      const invSum = [
+      const inventoryComponents = [
         v('appFundInvntrStores'),
         v('appFundRawMtrlInvntry'),
         v('appFundStockInProgress'),
         v('appFundTradeGoods'),
-      ].reduce<number>((acc, x) => acc + (x ?? 0), 0);
-      const invCompDiff = invTotal !== null ? Math.abs(invSum - invTotal) : null;
+      ];
+      const invSum = inventoryComponents.every((value) => value !== null)
+        ? Number((inventoryComponents as number[]).reduce((acc, value) => acc + value, 0).toFixed(2))
+        : null;
+      const invCompDiff =
+        invTotal !== null && invSum !== null ? Math.abs(invSum - invTotal) : null;
       checks.push(
         makeReconCheck({
           id: `recon_inv_comp_${ret.id}`,
@@ -129,7 +133,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
               : 'Failed',
           expectedFormula: 'Sum(Inventory Lines) = Total Inventory',
           leftLabel: 'Sum of Inventory Sub-Lines',
-          leftValue: Number(invSum.toFixed(2)),
+          leftValue: invSum,
           rightLabel: 'Reported Total Inventory (appFundTotalInventory)',
           rightValue: invTotal,
           details:
@@ -247,15 +251,26 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
-      const otherInc = v('prftLossOtherTotalIncm') ?? 0;
-      const opExp = v('prftLossTotalOprtnlExp') ?? 0;
-      const othrExp = v('prftLossTotalOthrExpd') ?? 0;
-      const adminExp = v('prftLossTotalAdminExp') ?? 0;
-      const finExp = v('prftLossTotalFinclExp') ?? 0;
+      const pbtComponents = [
+        v('prftLossOtherTotalIncm'),
+        v('prftLossTotalOprtnlExp'),
+        v('prftLossTotalOthrExpd'),
+        v('prftLossTotalAdminExp'),
+        v('prftLossTotalFinclExp'),
+      ];
       const pbt = v('prftLossProfitBfrTax');
       const calcPbt =
-        gp !== null
-          ? Number((gp + otherInc - opExp - othrExp - adminExp - finExp).toFixed(2))
+        gp !== null && pbtComponents.every((value) => value !== null)
+          ? Number(
+              (
+                gp +
+                (pbtComponents[0] as number) -
+                (pbtComponents[1] as number) -
+                (pbtComponents[2] as number) -
+                (pbtComponents[3] as number) -
+                (pbtComponents[4] as number)
+              ).toFixed(2)
+            )
           : null;
       const pbtDiff = calcPbt !== null && pbt !== null ? Math.abs(calcPbt - pbt) : null;
       checks.push(
@@ -290,10 +305,15 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // P&L Other Expenses dynamic rows sum vs total_prftLossOtherExpns_4
       if (ret.otherExpenses.length > 0) {
-        const dynSum = ret.otherExpenses.reduce((acc, r) => acc + (r.amount ?? 0), 0);
+        const dynamicAmounts = ret.otherExpenses.map((row) => row.amount);
+        const dynSum = dynamicAmounts.every((amount) => amount !== null)
+          ? Number((dynamicAmounts as number[]).reduce((acc, amount) => acc + amount, 0).toFixed(2))
+          : null;
         const reportedOtherTotal = v('prftLossTotalOthrExpd');
         const otherDiff =
-          reportedOtherTotal !== null ? Math.abs(dynSum - reportedOtherTotal) : null;
+          reportedOtherTotal !== null && dynSum !== null
+            ? Math.abs(dynSum - reportedOtherTotal)
+            : null;
         checks.push(
           makeReconCheck({
             id: `recon_other_exp_${ret.id}`,
@@ -310,7 +330,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
                 : 'Failed',
             expectedFormula: 'Sum(Other Expenses rows) = Total Other Expenses',
             leftLabel: `Sum of ${ret.otherExpenses.length} Itemized Rows`,
-            leftValue: Number(dynSum.toFixed(2)),
+            leftValue: dynSum,
             rightLabel: 'Reported Total Other Expenses',
             rightValue: reportedOtherTotal,
             details:
@@ -426,6 +446,136 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
+      // Reconcile the Schedule 1 component lines to their reported subtotals.
+      const additionKeys = [
+        'addDepreciation',
+        'entertainExpense',
+        'exmptIncmExpense',
+        'lossDepreciateAsset',
+        'balancingChrg',
+        'donation',
+        'provBadDebtCredited',
+        'addStrtUpCost',
+        'unRealForiegnExcLoss',
+        'insuranceExpense',
+        'miningExpense',
+        'aprTotalExpns',
+        'othrNonAllowDeduct',
+      ];
+      const deductionKeys = [
+        'exmptIncmLess',
+        'insuranceIncm',
+        'miningIncm',
+        'profitDepreciateAsset',
+        'capitalDeduct',
+        'researchExpense',
+        'unRealForiegnExcGain',
+        'provBadDebtsLess',
+        'totalWithHeldIncm',
+        'totalOthrAllowDed',
+      ];
+      const sumWhenComplete = (keys: string[]): number | null => {
+        const values = keys.map((key) => v(key));
+        return values.every((value) => value !== null)
+          ? Number((values as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+          : null;
+      };
+      const addScheduleSubtotalCheck = (
+        id: string,
+        canonicalKey: string,
+        checkName: string,
+        formula: string,
+        calculated: number | null,
+        reported: number | null,
+        calculatedLabel: string,
+        reportedLabel: string
+      ) => {
+        const difference =
+          calculated !== null && reported !== null ? Math.abs(calculated - reported) : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_${id}_${ret.id}`,
+            canonicalKey,
+            category: 'Tax Computation',
+            checkName,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              difference === null
+                ? 'Requires manual review'
+                : difference <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: formula,
+            leftLabel: calculatedLabel,
+            leftValue: calculated,
+            rightLabel: reportedLabel,
+            rightValue: reported,
+            details:
+              difference === null
+                ? 'One or more component values or the reported subtotal are unavailable; no zero assumptions applied.'
+                : difference <= 0.01
+                ? 'Schedule 1 subtotal: PASS'
+                : `Subtotal difference: UGX ${formatUgx(difference)}`,
+          })
+        );
+      };
+      addScheduleSubtotalCheck(
+        's1_additions_sum',
+        's1_additions_sum',
+        'Schedule 1 Non-Allowable Additions: Component Sum vs Total',
+        'Sum of Schedule 1 additions = Total Additions (totAmtAdded)',
+        sumWhenComplete(additionKeys),
+        totAdded,
+        'Calculated Sum of Additions',
+        'Reported Total Additions'
+      );
+      addScheduleSubtotalCheck(
+        's1_deductions_sum',
+        's1_deductions_sum',
+        'Schedule 1 Allowable Deductions: Component Sum vs Total',
+        'Sum of Schedule 1 deductions = Total Deductions (totDeduct)',
+        sumWhenComplete(deductionKeys),
+        totDed,
+        'Calculated Sum of Deductions',
+        'Reported Total Deductions'
+      );
+
+      // Bridge adjusted business income through capital gains/losses and prior-year losses.
+      const capitalGain = v('incmCapitalGain');
+      const capitalLossAmount = v('capitalLoss');
+      const businessBeforePriorLosses = v('chrgIncProfitBsns');
+      const calculatedBusinessBeforePriorLosses =
+        adjCap !== null && capitalGain !== null && capitalLossAmount !== null
+          ? Number((adjCap + capitalGain - capitalLossAmount).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        's1_before_losses',
+        's1_before_losses',
+        'Schedule 1 Business Income Before Prior-Year Losses',
+        'Adjusted Business Income + Capital Gains - Capital Losses = Business Income Before Prior-Year Losses',
+        calculatedBusinessBeforePriorLosses,
+        businessBeforePriorLosses,
+        'Calculated Business Income Before Prior-Year Losses',
+        'Reported Business Income Before Prior-Year Losses'
+      );
+      const priorYearLosses = v('lossPrvsYear');
+      const chargeableBusinessIncome = v('incmBsnsActvty');
+      const calculatedChargeableBusinessIncome =
+        businessBeforePriorLosses !== null && priorYearLosses !== null
+          ? Number((businessBeforePriorLosses - priorYearLosses).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        's1_chargeable_income',
+        's1_chargeable_income',
+        'Schedule 1 Chargeable Business Income After Prior-Year Losses',
+        'Business Income Before Prior-Year Losses - Assessed Losses Brought Forward = Chargeable Business Income',
+        calculatedChargeableBusinessIncome,
+        chargeableBusinessIncome,
+        'Calculated Chargeable Business Income',
+        'Reported Chargeable Business Income'
+      );
+
       // Schedule 1 Chargeable Income vs Section C Chargeable Income
       const chrgS1 = v('incmBsnsActvty');
       const chrgSecC = v('chrgIncmTaxAsetBusiness');
@@ -453,6 +603,83 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
               ? 'Chargeable income: PASS'
               : `Chargeable income diff: UGX ${formatUgx(chrgDiff)}`,
         })
+      );
+
+      // Section C tax calculation using the rate actually reported in the return.
+      const sectionCBusinessIncome = v('chrgIncmTaxAsetBusiness');
+      const sectionCBusinessRate = v('chrgIncmTaxAsetBsnsTaxRate');
+      const sectionCBusinessTax = v('chrgIncmTaxAsetBsnsTaxAmnt');
+      const calculatedSectionCBusinessTax =
+        sectionCBusinessIncome !== null && sectionCBusinessRate !== null
+          ? Number((sectionCBusinessIncome * sectionCBusinessRate / 100).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_c_business_tax',
+        'section_c_business_tax',
+        'Section C Business Income Tax Calculation',
+        'Chargeable Business Income × Reported Tax Rate ÷ 100 = Business Income Tax',
+        calculatedSectionCBusinessTax,
+        sectionCBusinessTax,
+        'Calculated Business Income Tax',
+        'Reported Business Income Tax'
+      );
+
+      // The current saved URA return template carries withholding tax in the
+      // withholding schedule total; it does not expose a separate Section H
+      // withholding-credit input. Use the schedule total once in the Section H
+      // aggregate-credit reconciliation rather than comparing it to a missing
+      // duplicate field.
+      const provisionalTaxPaid = v('compuTaxLiaTotProvTax');
+      const sectionHTaxWithheld = v('schWthdGrossTax');
+      const selfAssessmentTaxPaid = v('compuTaxLiaSelfAss');
+      const reportedTotalTaxPaid = v('compuTaxLiaTotTaxPaid');
+      const calculatedTotalTaxPaid =
+        provisionalTaxPaid !== null &&
+        sectionHTaxWithheld !== null &&
+        selfAssessmentTaxPaid !== null
+          ? Number((provisionalTaxPaid + sectionHTaxWithheld + selfAssessmentTaxPaid).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_h_total_credits',
+        'section_h_total_credits',
+        'Section H Total Tax Credits / Paid Arithmetic',
+        'Provisional Tax + Tax Withheld + Self-Assessment Tax Paid = Total Tax Credits / Paid',
+        calculatedTotalTaxPaid,
+        reportedTotalTaxPaid,
+        'Calculated Total Tax Credits / Paid',
+        'Reported Total Tax Credits / Paid'
+      );
+
+      const aggregateTaxLiability = v('compuTaxLiaAggregateTaxLia');
+      const reportedTaxPayable = v('incomeTaxPayableNewlyAdded');
+      const reportedTaxRefund = v('compuTaxLiaRefund');
+      const expectedTaxPayable =
+        aggregateTaxLiability !== null && reportedTotalTaxPaid !== null
+          ? Number(Math.max(0, aggregateTaxLiability - reportedTotalTaxPaid).toFixed(2))
+          : null;
+      const expectedTaxRefund =
+        aggregateTaxLiability !== null && reportedTotalTaxPaid !== null
+          ? Number(Math.max(0, reportedTotalTaxPaid - aggregateTaxLiability).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_h_net_payable',
+        'section_h_net_payable',
+        'Section H Net Tax Payable',
+        'Maximum of (Aggregate Tax Liability - Total Tax Credits / Paid, 0) = Net Tax Payable',
+        expectedTaxPayable,
+        reportedTaxPayable,
+        'Calculated Net Tax Payable',
+        'Reported Net Tax Payable'
+      );
+      addScheduleSubtotalCheck(
+        'section_h_refund',
+        'section_h_refund',
+        'Section H Tax Refundable',
+        'Maximum of (Total Tax Credits / Paid - Aggregate Tax Liability, 0) = Tax Refundable',
+        expectedTaxRefund,
+        reportedTaxRefund,
+        'Calculated Tax Refundable',
+        'Reported Tax Refundable'
       );
 
       // P&L Tax Expense vs Section C/H Assessed Tax
@@ -538,42 +765,254 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
-      // Part 3 Opening WDV Total blank check & vertical sum check
+      // Part 3: class-level allowance/closing WDV arithmetic and complete vertical totals.
+      // Missing class inputs must never be silently treated as zero.
       const totalRow = ret.wearAndTearClasses.find((c) => c.classKey === 'Total');
       const classRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
-      const openingSum = classRows.reduce(
-        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
-        0
-      );
-      const openingTotalStatus = totalRow ? getEffectiveFieldStatus(totalRow.openingWdv) : 'not_extracted';
-      const openingTotalVal = totalRow ? getEffectiveFieldValue(totalRow.openingWdv) : null;
-      checks.push(
-        makeReconCheck({
-          id: `recon_wt_part3_open_${ret.id}`,
-          canonicalKey: 'wt_part3_open',
-          category: 'Wear & Tear',
-          checkName: 'Wear & Tear Part 3 Opening WDV Sum vs Total Field',
-          returnId: ret.id,
-          financialYear: fy,
-          status:
-            openingTotalStatus === 'blank'
-              ? 'Requires manual review'
-              : openingTotalVal !== null && Math.abs(openingSum - openingTotalVal) <= 0.01
-              ? 'Passed'
-              : 'Failed',
-          expectedFormula: 'Sum(Classes I–IV Opening WDV) = wdvValBegOfYearTotal',
-          leftLabel: 'Calculated Sum of Classes I–IV Opening WDV',
-          leftValue: Number(openingSum.toFixed(2)),
-          rightLabel: `Reported Total Field (wdvValBegOfYearTotal: ${openingTotalStatus})`,
-          rightValue: openingTotalVal,
-          details:
-            openingTotalStatus === 'blank'
-              ? `Total field blank (class sum: UGX ${formatUgx(openingSum)})`
-              : Math.abs(openingSum - (openingTotalVal ?? 0)) <= 0.01
-              ? 'Part 3 Opening WDV sum: PASS'
-              : 'Part 3 Opening WDV sum mismatch',
-        })
-      );
+      const periodStart = ret.metadata.periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const periodStartTimestamp =
+        periodStart !== null
+          ? Date.UTC(Number(periodStart[3]), Number(periodStart[2]) - 1, Number(periodStart[1]))
+          : null;
+      const threeClassRegimeApplies =
+        periodStartTimestamp !== null && periodStartTimestamp >= Date.UTC(2021, 6, 1);
+      const legacyFourClassRegimeApplies =
+        periodStartTimestamp !== null && periodStartTimestamp < Date.UTC(2021, 6, 1);
+      // The 1 July 2021 amendment reduced the statutory pools from four classes
+      // (40/35/30/20) to three (40/30/20). The retained URA HTML form still has
+      // four class columns; in the amended layout the first three columns map
+      // to the three statutory pools and the fourth is legacy / review-only.
+      // Never assume a regime when the return period is unavailable.
+      const classRates: Partial<Record<'40' | '35' | '30' | '20', number>> =
+        threeClassRegimeApplies
+          ? { '40': 0.40, '35': 0.30, '30': 0.20 }
+          : legacyFourClassRegimeApplies
+          ? { '40': 0.40, '35': 0.35, '30': 0.30, '20': 0.20 }
+          : {};
+      const activeClassRows = threeClassRegimeApplies
+        ? classRows.filter((row) => row.classKey !== '20')
+        : classRows;
+      if (!threeClassRegimeApplies && !legacyFourClassRegimeApplies) {
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_regime_unknown_${ret.id}`,
+            canonicalKey: 'wt_regime_unknown',
+            category: 'Wear & Tear',
+            checkName: 'Depreciation Regime Cannot Be Determined',
+            returnId: ret.id,
+            financialYear: fy,
+            status: 'Requires manual review',
+            expectedFormula: 'Return period start date determines the applicable statutory depreciation classes',
+            leftLabel: 'Return Period Start',
+            leftValue: null,
+            rightLabel: 'Applicable regime',
+            rightValue: null,
+            details: 'The return period start date is missing or not in DD/MM/YYYY format; no depreciation rate regime has been assumed.',
+          })
+        );
+      }
+      const metricFields = [
+        { key: 'openingWdv', label: 'Opening WDV', pick: (r: (typeof classRows)[number]) => r.openingWdv },
+        { key: 'additions', label: 'Additions', pick: (r: (typeof classRows)[number]) => r.additions },
+        { key: 'disposals', label: 'Disposals', pick: (r: (typeof classRows)[number]) => r.disposals },
+        { key: 'netAmount', label: 'Net Amount', pick: (r: (typeof classRows)[number]) => r.netAmount },
+        { key: 'wearAndTearAllowance', label: 'Wear & Tear Allowance', pick: (r: (typeof classRows)[number]) => r.wearAndTearAllowance },
+        { key: 'closingWdv', label: 'Closing WDV', pick: (r: (typeof classRows)[number]) => r.closingWdv },
+      ];
+
+      for (const metric of metricFields) {
+        const classValues = activeClassRows.map((row) => getEffectiveFieldValue(metric.pick(row)));
+        const totalValue = totalRow ? getEffectiveFieldValue(metric.pick(totalRow)) : null;
+        const expectedClassCount = threeClassRegimeApplies ? 3 : 4;
+        const allClassesPresent = activeClassRows.length === expectedClassCount && classValues.every((value) => value !== null);
+        const calculatedTotal = allClassesPresent
+          ? Number((classValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+          : null;
+        const difference =
+          calculatedTotal !== null && totalValue !== null
+            ? Math.abs(calculatedTotal - totalValue)
+            : null;
+        const missingCount = classValues.filter((value) => value === null).length;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_sum_${metric.key}_${ret.id}`,
+            canonicalKey: `wt_sum_${metric.key}`,
+            category: 'Wear & Tear',
+            checkName: `Schedule 2 ${threeClassRegimeApplies ? 'Classes I–III' : 'Classes I–IV'} ${metric.label} Sum vs Total`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              difference === null
+                ? 'Requires manual review'
+                : difference <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: `Sum of statutory class columns = reported Total ${metric.label}`,
+            leftLabel: `Calculated statutory class columns ${metric.label}`,
+            leftValue: calculatedTotal,
+            rightLabel: `Reported Total ${metric.label}`,
+            rightValue: totalValue,
+            details:
+              difference === null
+                ? `Cannot reconcile: ${missingCount} statutory class value(s) missing or total field unavailable; ${expectedClassCount} active class rows are required.`
+                : difference <= 0.01
+                ? `${threeClassRegimeApplies ? 'Classes I–III' : 'Classes I–IV'} ${metric.label} total: PASS`
+                : `${metric.label} total mismatch: UGX ${formatUgx(difference)}`,
+          })
+        );
+      }
+
+      // Independently recalculate the declining-balance allowance from the
+      // reported net amount and the prescribed class rate, without replacing
+      // the taxpayer's reported allowance or closing WDV.
+      for (const row of classRows) {
+        const openingWdv = getEffectiveFieldValue(row.openingWdv);
+        const additions = getEffectiveFieldValue(row.additions);
+        const disposals = getEffectiveFieldValue(row.disposals);
+        const netAmount = getEffectiveFieldValue(row.netAmount);
+        const reportedAllowance = getEffectiveFieldValue(row.wearAndTearAllowance);
+        const reportedClosingWdv = getEffectiveFieldValue(row.closingWdv);
+        const rate = classRates[row.classKey as keyof typeof classRates];
+
+        if (threeClassRegimeApplies && row.classKey === '20') {
+          const legacyValues = [
+            openingWdv,
+            additions,
+            disposals,
+            netAmount,
+            reportedAllowance,
+            reportedClosingWdv,
+          ];
+          if (legacyValues.some((value) => value !== null && value !== 0)) {
+            checks.push(
+              makeReconCheck({
+                id: `recon_wt_legacy_class4_${ret.id}`,
+                canonicalKey: 'wt_legacy_class4',
+                category: 'Wear & Tear',
+                checkName: 'Legacy Class IV Column Requires Classification Review',
+                returnId: ret.id,
+                financialYear: fy,
+                status: 'Requires manual review',
+                expectedFormula: 'Post-1 July 2021 depreciation regime has three statutory classes',
+                leftLabel: 'Legacy Class IV values present',
+                leftValue: 1,
+                rightLabel: 'Current statutory class IV',
+                rightValue: null,
+                details: 'A non-zero amount appears in the fourth legacy column. Verify the applicable transitional treatment and classification before relying on the allowance.',
+              })
+            );
+          }
+          continue;
+        }
+
+        if (rate === undefined) continue;
+
+        const calculatedNetAmount =
+          openingWdv !== null && additions !== null && disposals !== null
+            ? Number((openingWdv + additions - disposals).toFixed(2))
+            : null;
+        const netAmountDiff =
+          calculatedNetAmount !== null && netAmount !== null
+            ? Math.abs(calculatedNetAmount - netAmount)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_net_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_net_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Net Depreciation Base Arithmetic`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              netAmountDiff === null
+                ? 'Requires manual review'
+                : netAmountDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Opening WDV + Additions - Disposals = Net Amount',
+            leftLabel: 'Calculated Net Amount',
+            leftValue: calculatedNetAmount,
+            rightLabel: 'Reported Net Amount',
+            rightValue: netAmount,
+            details:
+              netAmountDiff === null
+                ? 'Opening WDV, additions, disposals or net amount unavailable'
+                : netAmountDiff <= 0.01
+                ? 'Net depreciation base: PASS'
+                : `Net amount differs by UGX ${formatUgx(netAmountDiff)}`,
+          })
+        );
+
+        const expectedAllowance =
+          netAmount !== null ? Number((netAmount * rate).toFixed(2)) : null;
+        const expectedClosing =
+          netAmount !== null && reportedAllowance !== null
+            ? Number((netAmount - reportedAllowance).toFixed(2))
+            : null;
+        const allowanceDiff =
+          expectedAllowance !== null && reportedAllowance !== null
+            ? Math.abs(expectedAllowance - reportedAllowance)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_rate_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_rate_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Allowance Rate Check (${row.rateLabel})`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              allowanceDiff === null
+                ? 'Requires manual review'
+                : allowanceDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: `Net Amount × ${(rate * 100).toFixed(0)}% = Wear & Tear Allowance`,
+            leftLabel: 'Calculated Allowance',
+            leftValue: expectedAllowance,
+            rightLabel: 'Reported Wear & Tear Allowance',
+            rightValue: reportedAllowance,
+            details:
+              allowanceDiff === null
+                ? 'Net amount or reported allowance unavailable'
+                : allowanceDiff <= 0.01
+                ? 'Class allowance rate: PASS'
+                : `Allowance differs from rate calculation by UGX ${formatUgx(allowanceDiff)}`,
+          })
+        );
+
+        const closingDiff =
+          expectedClosing !== null && reportedClosingWdv !== null
+            ? Math.abs(expectedClosing - reportedClosingWdv)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_close_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_close_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Closing WDV Arithmetic`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              closingDiff === null
+                ? 'Requires manual review'
+                : closingDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Net Amount - Wear & Tear Allowance = Closing WDV',
+            leftLabel: 'Calculated Closing WDV',
+            leftValue: expectedClosing,
+            rightLabel: 'Reported Closing WDV',
+            rightValue: reportedClosingWdv,
+            details:
+              closingDiff === null
+                ? 'Net amount, allowance or closing WDV unavailable'
+                : closingDiff <= 0.01
+                ? 'Closing WDV arithmetic: PASS'
+                : `Closing WDV differs by UGX ${formatUgx(closingDiff)}`,
+          })
+        );
+      }
     }
 
     // 9. Blank/Missing fields summary check
@@ -657,11 +1096,13 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       // Retained Earnings Roll-forward: Prior RE + Current PAT - Proposed Dividends = Current RE
       const prevRe = getEffectiveFieldValue(prev.fields['scrFundProfitLoss']);
       const currPat = v('prftLossProfitAfterTax');
-      const currDiv = v('prftLossPropsdDividend') ?? 0;
+      const currDiv = v('prftLossPropsdDividend');
       const currRe = v('scrFundProfitLoss');
       if (prevRe !== null && currPat !== null && currRe !== null) {
-        const expectedRe = Number((prevRe + currPat - currDiv).toFixed(2));
-        const reRollDiff = Math.abs(expectedRe - currRe);
+        const expectedRe =
+          currDiv !== null ? Number((prevRe + currPat - currDiv).toFixed(2)) : null;
+        const reRollDiff =
+          expectedRe !== null ? Math.abs(expectedRe - currRe) : null;
         checks.push(
           makeReconCheck({
             id: `recon_re_roll_${prev.id}_${ret.id}`,
@@ -671,18 +1112,22 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
             returnId: ret.id,
             financialYear: `${prevFy} → ${fy}`,
             status:
-              reRollDiff <= 0.01
+              reRollDiff === null
+                ? 'Requires manual review'
+                : reRollDiff <= 0.01
                 ? 'Passed'
                 : reRollDiff <= TOLERANCE
                 ? 'Requires manual review'
                 : 'Failed',
-            expectedFormula: 'Prior RE + PAT - Dividends = Closing RE',
-            leftLabel: 'Expected Retained Earnings',
+            expectedFormula: 'Prior RE + PAT - Reported Proposed Dividends = Closing RE (verify appropriation basis)',
+            leftLabel: 'Calculated Retained Earnings',
             leftValue: expectedRe,
             rightLabel: `Reported ${fy} Retained Earnings`,
             rightValue: currRe,
             details:
-              reRollDiff <= 0.01
+              reRollDiff === null
+                ? 'Proposed dividends are unavailable; retained earnings continuity cannot be concluded.'
+                : reRollDiff <= 0.01
                 ? 'RE roll-forward: PASS'
                 : `RE roll-forward diff: UGX ${formatUgx(reRollDiff)}`,
           })
@@ -691,14 +1136,16 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // Wear & Tear Closing WDV vs Next Year Opening WDV
       const prevWdvEnd = getEffectiveFieldValue(prev.fields['wdvAtEndYearTotal']);
-      const prevClassRows = prev.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
       const currClassRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
-      const currOpenSum = currClassRows.reduce(
-        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
-        0
-      );
-      if (prevWdvEnd !== null && prevClassRows.length > 0 && currClassRows.length > 0) {
-        const wdvDiff = Math.abs(prevWdvEnd - currOpenSum);
+      const currOpeningValues = currClassRows.map((row) => getEffectiveFieldValue(row.openingWdv));
+      const currOpeningComplete =
+        currClassRows.length === 4 && currOpeningValues.every((value) => value !== null);
+      const currOpenSum = currOpeningComplete
+        ? Number((currOpeningValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+        : null;
+      if (prevWdvEnd !== null && currClassRows.length > 0) {
+        const wdvDiff =
+          currOpenSum !== null ? Math.abs(prevWdvEnd - currOpenSum) : null;
         checks.push(
           makeReconCheck({
             id: `recon_wdv_roll_${prev.id}_${ret.id}`,
@@ -707,14 +1154,21 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
             checkName: 'Wear & Tear WDV Continuity (Prior Closing → Opening)',
             returnId: ret.id,
             financialYear: `${prevFy} → ${fy}`,
-            status: wdvDiff <= 1 ? 'Passed' : 'Failed',
-            expectedFormula: 'Prior Closing WDV = Current Opening WDV',
+            status:
+              wdvDiff === null
+                ? 'Requires manual review'
+                : wdvDiff <= 1
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Prior Closing WDV = Sum of Current Class I–IV Opening WDV',
             leftLabel: `${prevFy} Closing WDV`,
             leftValue: prevWdvEnd,
             rightLabel: `${fy} Sum of Class Opening WDV`,
-            rightValue: Number(currOpenSum.toFixed(2)),
+            rightValue: currOpenSum,
             details:
-              wdvDiff <= 1
+              wdvDiff === null
+                ? 'Current-year class opening WDV is incomplete; continuity cannot be concluded.'
+                : wdvDiff <= 1
                 ? 'WDV continuity: PASS'
                 : `WDV diff: UGX ${formatUgx(wdvDiff)}`,
           })
@@ -1029,10 +1483,10 @@ export function runRiskAnalysis(
 
     // 2. Retained Earnings vs PAT mismatch within first / stub year
     const pat = ind.profitAfterTax;
-    const bf = getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']) ?? 0;
-    const div = getEffectiveFieldValue(ret.fields['prftLossPropsdDividend']) ?? 0;
+    const bf = getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']);
+    const div = getEffectiveFieldValue(ret.fields['prftLossPropsdDividend']);
     const re = ind.retainedEarnings;
-    if (pat !== null && re !== null && Math.abs(bf + pat - div - re) > 100) {
+    if (pat !== null && bf !== null && div !== null && re !== null && Math.abs(bf + pat - div - re) > 100) {
       const gap = Number((bf + pat - div - re).toFixed(2));
       risks.push({
         id: `risk_re_gap_${ret.id}`,
@@ -1103,7 +1557,7 @@ export function runRiskAnalysis(
       /damaged|write\s*off|csr|social|donat|penalt|fine|entertain|accommod|related/i.test(e.description)
     );
     for (const item of sensitiveOther) {
-      if ((item.amount ?? 0) >= 500_000) {
+      if (item.amount !== null && item.amount >= 500_000) {
         risks.push({
           id: `risk_sensitive_other_${ret.id}_${item.sourceId}`,
           severity: 'Medium',

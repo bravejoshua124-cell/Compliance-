@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   CashFlowStatement,
+  DisplayMode,
   ChangesInEquityYear,
   OpeningClosingCheck,
   OpeningClosingNoteState,
@@ -49,11 +50,13 @@ function getReturnPeriodInfo(sortedReturns: ParsedReturn[] | undefined, returnId
 interface CashFlowStatementViewProps {
   statements: CashFlowStatement[];
   sortedReturns?: ParsedReturn[];
+  displayMode?: DisplayMode;
 }
 
 export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
   statements,
   sortedReturns,
+  displayMode = 'clean',
 }) => {
   const pivotedRows = useMemo(() => buildPivotedCashFlowRows(statements), [statements]);
 
@@ -65,7 +68,8 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
     );
   }
 
-  const colSpan = 3 + statements.length;
+  const showTechnicalNotes = displayMode === 'detailed';
+  const colSpan = 1 + statements.length + (showTechnicalNotes ? 2 : 0);
 
   return (
     <div className="space-y-4">
@@ -76,6 +80,11 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
           </h3>
           <p className="text-xs text-slate-500">
             Operating, Investing & Financing cash flows (UGX; outflows in brackets)
+          </p>
+          <p className="mt-2 max-w-4xl text-[11px] leading-relaxed text-slate-600">
+            Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative proxy, not confirmed cash movement.
+            Verify estimates against bank, loan, asset-purchase and dividend records before relying on this statement.
+            {showTechnicalNotes ? ' Detailed mode shows the full basis and supporting notes.' : ' Estimated and calculated amounts are tagged in the table; Detailed Review View shows the full notes.'}
           </p>
         </div>
         <div className="text-xs text-slate-500">
@@ -109,7 +118,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                       FY {stmt.financialYear}
                       {pInfo.isShort ? ` (Short Period: ${pInfo.days}d)` : ''}
                     </span>
-                    <span>{isComplete ? 'Complete' : 'Draft / Partial'}</span>
+                    <span>{isComplete ? 'Reconciled' : 'Incomplete — review required'}</span>
                   </div>
                   {stmt.warnings.length > 0 ? (
                     <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-amber-900">
@@ -118,7 +127,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px]">Reconciles to Balance Sheet cash.</p>
+                    <p className="text-[11px]">Calculated closing cash agrees with reported Balance Sheet cash within UGX 1. Verify the supporting records before relying on the result.</p>
                   )}
                 </div>
               </div>
@@ -153,10 +162,14 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                   </th>
                 );
               })}
-              <th className="min-w-[160px] border-l border-slate-700 px-3 py-2.5 font-semibold">
-                Basis / Classification
-              </th>
-              <th className="min-w-[240px] px-3 py-2.5 font-semibold">Assumptions & Notes</th>
+{showTechnicalNotes && (
+                <>
+                  <th className="min-w-[160px] border-l border-slate-700 px-3 py-2.5 font-semibold">
+                    Basis / Classification
+                  </th>
+                  <th className="min-w-[240px] px-3 py-2.5 font-semibold">Assumptions & Notes</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -198,10 +211,22 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                           className="px-3 py-2 text-right font-mono-num whitespace-nowrap"
                         >
                           {cell && cell.amount !== null ? (
-                            formatAccountingUgx(cell.amount)
+                            showTechnicalNotes ? (
+                              formatAccountingUgx(cell.amount)
+                            ) : (
+                              <div>
+                                <div>{formatAccountingUgx(cell.amount)}</div>
+                                {cell.basis === 'Estimated' && (
+                                  <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est.</div>
+                                )}
+                                {cell.basis === 'Calculated' && (
+                                  <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div>
+                                )}
+                              </div>
+                            )
                           ) : cell ? (
                             <span className="font-sans text-[11px] italic text-amber-700">
-                              {cell.basis}
+                              {cell.basis === 'Requires supporting information' ? 'Review required' : cell.basis}
                             </span>
                           ) : (
                             <span className="font-sans text-[11px] text-slate-400">N/A</span>
@@ -209,10 +234,14 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                         </td>
                       );
                     })}
-                    <td className="border-l border-slate-100 px-3 py-2 text-slate-600">
-                      {row.basisSummary}
-                    </td>
-                    <td className="px-3 py-2 text-slate-600">{row.notesSummary}</td>
+{showTechnicalNotes && (
+                      <>
+                        <td className="border-l border-slate-100 px-3 py-2 text-slate-600">
+                          {row.basisSummary}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{row.notesSummary}</td>
+                      </>
+                    )}
                   </tr>
                 </React.Fragment>
               );

@@ -329,6 +329,15 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
+        />
+      )}
+
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 ${
@@ -401,8 +410,27 @@ export default function App() {
           })}
         </nav>
 
-        <div className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500">
-          Local browser processing · UGX
+        <div className="border-t border-slate-200 px-3 py-3 text-[11px] text-slate-500">
+          <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 lg:hidden">
+            View mode
+          </div>
+          <div className="mb-2 flex gap-1 lg:hidden" role="group" aria-label="Mobile display mode">
+            <button
+              type="button"
+              onClick={() => setDisplayMode('clean')}
+              className={`flex-1 rounded border px-2 py-1.5 text-[10px] font-medium ${displayMode === 'clean' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
+            >
+              Clean
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('detailed')}
+              className={`flex-1 rounded border px-2 py-1.5 text-[10px] font-medium ${displayMode === 'detailed' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600'}`}
+            >
+              Detailed
+            </button>
+          </div>
+          <div>Local browser processing · UGX</div>
         </div>
       </aside>
 
@@ -543,6 +571,7 @@ export default function App() {
             <CashFlowStatementView
               statements={cashFlowStatements}
               sortedReturns={sortedReturns}
+              displayMode={displayMode}
             />
           )}
 
