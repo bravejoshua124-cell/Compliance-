@@ -1242,9 +1242,9 @@ export function parseSpreadsheetReturn(
       ? Math.floor(startYear / 100) * 100 + Number(suffix)
       : Number(suffix);
     if (endYear < startYear) endYear += 100;
-    spreadsheetSortDateIso = \`\${endYear}-06-30\`;
+    spreadsheetSortDateIso = String(endYear) + '-06-30';
   } else if (calendarYearMatch) {
-    spreadsheetSortDateIso = \`\${calendarYearMatch[1]}-12-31\`;
+    spreadsheetSortDateIso = calendarYearMatch[1] + '-12-31';
   }
 
   if (detectedTin.startsWith('SUPPORTING-')) {
