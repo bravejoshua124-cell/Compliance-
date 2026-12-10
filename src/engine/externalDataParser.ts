@@ -280,11 +280,10 @@ function suggestMappingForHeaders(
     /revenue/i,
     /government\s*payment/i,
     /gross\s*payment/i,
-    /amount\s*paid/i,
     /gross\s*amount/i,
     /sales/i,
     ...(sourceType === 'ifmis' || sourceType === 'efris_sales' || sourceType === 'wht_sales'
-      ? [/net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      ? [/amount\s*paid/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
       : []),
   ]);
   const purchasesCol = findBestHeaderCol(headers, [
