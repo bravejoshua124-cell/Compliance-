@@ -543,6 +543,7 @@ export default function App() {
             <CashFlowStatementView
               statements={cashFlowStatements}
               sortedReturns={sortedReturns}
+              displayMode={displayMode}
             />
           )}
 
