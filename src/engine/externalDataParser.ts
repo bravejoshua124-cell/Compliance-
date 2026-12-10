@@ -298,7 +298,7 @@ function suggestMappingForHeaders(
     /expense/i,
     /claimed\s*cost/i,
     ...(sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
-      ? [/gross\s*amount/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
+      ? [/amount\s*paid/i, /gross\s*amount/i, /net\s*amount/i, /invoice\s*amount/i, /total\s*amount/i, /^amount$/i, /^value$/i]
       : []),
   ]);
   const taxCol = findBestHeaderCol(headers, [
