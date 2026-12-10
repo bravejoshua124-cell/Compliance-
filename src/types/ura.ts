@@ -374,6 +374,7 @@ export interface ExternalTransactionRecord {
   financialYear: string;
   transactionDate: string | null;
   taxpayerTin: string;
+  taxpayerName: string;
   counterpartyTin: string;
   counterpartyName: string;
   reference: string;
