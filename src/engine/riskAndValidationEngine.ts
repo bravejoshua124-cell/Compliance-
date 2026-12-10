@@ -624,20 +624,13 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         'Reported Business Income Tax'
       );
 
-      // Withholding tax schedule total should agree with the credit carried to Section H.
-      addScheduleSubtotalCheck(
-        'section_h_wht_credit',
-        'section_h_wht_credit',
-        'Withholding Tax Schedule vs Section H Credit',
-        'Schedule Withholding Tax Credit = Section H Tax Withheld',
-        v('schWthdGrossTax'),
-        v('compuTaxLiaTaxWithHeld'),
-        'Schedule Withholding Tax Credit',
-        'Section H Tax Withheld'
-      );
-
+      // The current saved URA return template carries withholding tax in the
+      // withholding schedule total; it does not expose a separate Section H
+      // withholding-credit input. Use the schedule total once in the Section H
+      // aggregate-credit reconciliation rather than comparing it to a missing
+      // duplicate field.
       const provisionalTaxPaid = v('compuTaxLiaTotProvTax');
-      const sectionHTaxWithheld = v('compuTaxLiaTaxWithHeld');
+      const sectionHTaxWithheld = v('schWthdGrossTax');
       const selfAssessmentTaxPaid = v('compuTaxLiaSelfAss');
       const reportedTotalTaxPaid = v('compuTaxLiaTotTaxPaid');
       const calculatedTotalTaxPaid =
