@@ -75,6 +75,11 @@ export interface ColumnMappingConfig {
   taxCol: string;
   counterpartyCol: string;
   refCol: string;
+  taxpayerTinCol: string;
+  counterpartyTinCol: string;
+  taxRateCol: string;
+  taxRemittedCol: string;
+  descriptionCol: string;
   grossUpWhtSalesAt6Pct: boolean;
 }
 
@@ -593,6 +598,8 @@ export function buildExternalRecordsFromSheet(params: {
       count: number;
       periods: Set<string>;
       samples: ExternalDataSampleRow[];
+      transactions: import('../types/ura').ExternalTransactionRecord[];
+      transactionsTruncated: boolean;
     }
   >();
 
@@ -633,6 +640,8 @@ export function buildExternalRecordsFromSheet(params: {
         count: 0,
         periods: new Set<string>(),
         samples: [],
+        transactions: [],
+        transactionsTruncated: false,
       };
       grouped.set(fy, grp);
     }
@@ -670,6 +679,47 @@ export function buildExternalRecordsFromSheet(params: {
         taxAmount: taxRaw,
       });
     }
+
+    if (grp.transactions.length < 5000) {
+      const sourceAmount = sourceType === 'wht_sales' || sourceType === 'ifmis'
+        ? computedSales
+        : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
+        ? purchRaw
+        : computedSales ?? purchRaw;
+      const isSalesSource = sourceType === 'efris_sales' || sourceType === 'wht_sales' || sourceType === 'ifmis';
+      const taxpayerTinCol = mapping.taxpayerTinCol;
+      const counterpartyTinCol = mapping.counterpartyTinCol;
+      const counterpartyName = mapping.counterpartyCol ? String(row[mapping.counterpartyCol] ?? '').trim() : '';
+      const rawDate = mapping.dateCol ? row[mapping.dateCol] : '';
+      const normalizedDate = parseFlexibleDateToDmy(rawDate);
+      const taxRate = mapping.taxRateCol ? toNumber(row[mapping.taxRateCol]) : null;
+      const remitted = mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
+      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases') ? taxRaw : null;
+      grp.transactions.push({
+        id: `exttxn_${grp.count}_${grp.transactions.length}_${Math.random().toString(36).slice(2, 7)}`,
+        sourceType,
+        financialYear: fy,
+        transactionDate: normalizedDate,
+        taxpayerTin: taxpayerTinCol ? String(row[taxpayerTinCol] ?? '').trim() : '',
+        counterpartyTin: counterpartyTinCol ? String(row[counterpartyTinCol] ?? '').trim() : '',
+        counterpartyName,
+        reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
+        amount: sourceAmount,
+        netAmount: isSalesSource && sourceType === 'efris_sales' ? computedSales : null,
+        grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
+          ? computedSales ?? purchRaw
+          : computedSales !== null && taxRaw !== null ? Number((computedSales + taxRaw).toFixed(2)) : computedSales,
+        taxAmount: taxRaw,
+        taxRate,
+        taxDeducted,
+        taxRemitted: remitted,
+        description: mapping.descriptionCol ? String(row[mapping.descriptionCol] ?? '').trim() : '',
+        sourceFile: fileName,
+        sourceRow: sheet.rows.indexOf(row) + 2,
+      });
+    } else {
+      grp.transactionsTruncated = true;
+    }
   }
 
   const results: ExternalSummaryRecord[] = [];
@@ -701,6 +751,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
@@ -724,6 +776,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       results.push({
         id: `ext_${Date.now()}_ep_${Math.random().toString(36).slice(2, 6)}`,
@@ -739,6 +793,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
@@ -795,6 +851,8 @@ export function buildExternalRecordsFromSheet(params: {
       periodCoverage,
       notes,
       sampleRows: g.samples,
+      transactionRows: g.transactions,
+      transactionRowsTruncated: g.transactionsTruncated,
     });
   }
 
