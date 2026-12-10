@@ -59,6 +59,7 @@ test.describe('URA analysis application', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Open navigation' }).click();
+    await expect(page.locator('aside')).toHaveClass(/translate-x-0/);
     await expect(page.getByRole('navigation')).toBeVisible();
     await page.screenshot({ path: 'test-results/mobile-navigation-open.png', fullPage: true });
     const mobileDetailed = page.getByRole('button', { name: 'Detailed', exact: true });
@@ -69,6 +70,7 @@ test.describe('URA analysis application', () => {
 
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Upload Returns' }).first().click();
+    await expect(page.locator('aside')).toHaveClass(/-translate-x-full/);
     await expect(
       page.getByRole('heading', { name: 'Upload URA Income Tax Return HTML Files' })
     ).toBeVisible();
