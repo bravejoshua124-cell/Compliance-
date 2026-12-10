@@ -1509,7 +1509,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_inv_ppe: {
     canonicalId: 'cf_inv_ppe',
-    label: 'Purchase of Property, Plant & Equipment',
+    label: 'PPE Additions (Cash Payment Unverified)',
     orderRank: 110,
   },
   cf_inv_s2_disp: {
@@ -1519,7 +1519,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_inv_disp: {
     canonicalId: 'cf_inv_disp',
-    label: 'Proceeds from Disposal of Fixed Assets',
+    label: 'Fixed-Asset Disposal Amount (Cash Proceeds Unverified)',
     orderRank: 120,
   },
   cf_inv_invest: { canonicalId: 'cf_inv_invest', orderRank: 130 },
@@ -1535,7 +1535,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_fin_sc: {
     canonicalId: 'cf_fin_sc',
-    label: 'Proceeds from Issue of Share Capital',
+    label: 'Share Capital Movement (Cash Receipt Unverified)',
     orderRank: 210,
   },
   cf_fin_loans: { canonicalId: 'cf_fin_loans', orderRank: 220 },
