@@ -437,5 +437,6 @@ export type AppView =
   | 'wear-tear'
   | 'opening-closing'
   | 'risk-analysis'
+  | 'examination-report'
   | 'reconciliation'
   | 'export';
