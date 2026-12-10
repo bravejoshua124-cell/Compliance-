@@ -2533,7 +2533,7 @@ export interface ExternalTransactionMatchRow {
   id: string;
   payment: import('../types/ura').ExternalTransactionRecord;
   invoice: import('../types/ura').ExternalTransactionRecord | null;
-  status: 'Matched – amount and party' | 'Possible – partial payment / amount basis' | 'Possible – multiple invoices' | 'Timing difference – review' | 'Unmatched – no same-party EFRIS invoice';
+  status: 'Possible match – amount, party and date' | 'Possible – partial payment / amount basis' | 'Possible – multiple invoices' | 'Timing difference – review' | 'Unmatched – no same-party EFRIS invoice';
   amountDifference: number | null;
 }
 
@@ -2595,7 +2595,7 @@ export function buildExternalTransactionReconciliation(
       ? Number(((selected.grossAmount ?? selected.netAmount ?? selected.amount ?? 0) - paymentAmount).toFixed(2))
       : null;
     const status: ExternalTransactionMatchRow['status'] = selected
-      ? 'Matched – amount and party'
+      ? 'Possible match – amount, party and date'
       : amountCandidates.length > 1
       ? 'Possible – multiple invoices'
       : withinDate.length > 0
