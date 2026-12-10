@@ -17,6 +17,8 @@ import {
   X,
   Download,
 } from 'lucide-react';
+import type { ExternalDataset } from './types/externalData';
+import { ThirdPartyDataView } from './components/ThirdPartyDataView';
 import type {
   AppView,
   AuditLogEntry,
@@ -77,6 +79,7 @@ const NAV_ITEMS: Array<{
   icon: React.FC<{ className?: string }>;
 }> = [
   { id: 'upload', label: 'Upload Returns', icon: Upload },
+  { id: 'third-party-data', label: 'Third-party Data', icon: FileSpreadsheet },
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { id: 'profile', label: 'Taxpayer Details', icon: Building2 },
   { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
@@ -176,6 +179,12 @@ export default function App() {
 
   const appendLogs = (entries: AuditLogEntry[]) => {
     setAuditLog((prev) => [...entries, ...prev].slice(0, 250));
+  };
+
+  const handleExternalDatasetsChange = (datasets: ExternalDataset[]) => {
+    if (!activeWorkspace) return;
+    setWorkspaces((prev) => prev.map((w) => w.id === activeWorkspace.id ? { ...w, externalDatasets: datasets } : w));
+    appendLogs([createAuditEntry('extraction', activeWorkspace.tin, activeWorkspace.name, `Updated third-party datasets (${datasets.length} files).`)]);
   };
 
   const handleReturnsParsed = (parsedList: ParsedReturn[]) => {
@@ -412,6 +421,14 @@ export default function App() {
             />
           )}
 
+          {activeView === 'third-party-data' && (
+            <ThirdPartyDataView
+              datasets={activeWorkspace?.externalDatasets || []}
+              onChange={handleExternalDatasetsChange}
+              taxpayerTin={activeWorkspace?.tin || ''}
+            />
+          )}
+
           {activeView === 'profile' && (
             <TaxpayerProfileView
               workspace={activeWorkspace}
@@ -517,6 +534,13 @@ export default function App() {
               onExportWorkbook={handleExportWorkbook}
             />
           )}
+        <SourceTraceDrawer
+          isOpen={Boolean(inspected)}
+          onClose={() => setInspected(null)}
+          field={inspected && activeWorkspace ? activeWorkspace.returns.find((r) => r.id === inspected.returnId)?.fields[inspected.field.key] ?? inspected.field : null}
+          financialYear={inspected?.financialYear || ''}
+          onApplyOverride={handleApplyFieldOverride}
+        />
       </main>
     </div>
   );
