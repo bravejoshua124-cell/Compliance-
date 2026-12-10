@@ -585,6 +585,90 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
+      // Section C tax calculation using the rate actually reported in the return.
+      const sectionCBusinessIncome = v('chrgIncmTaxAsetBusiness');
+      const sectionCBusinessRate = v('chrgIncmTaxAsetBsnsTaxRate');
+      const sectionCBusinessTax = v('chrgIncmTaxAsetBsnsTaxAmnt');
+      const calculatedSectionCBusinessTax =
+        sectionCBusinessIncome !== null && sectionCBusinessRate !== null
+          ? Number((sectionCBusinessIncome * sectionCBusinessRate / 100).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_c_business_tax',
+        'section_c_business_tax',
+        'Section C Business Income Tax Calculation',
+        'Chargeable Business Income × Reported Tax Rate ÷ 100 = Business Income Tax',
+        calculatedSectionCBusinessTax,
+        sectionCBusinessTax,
+        'Calculated Business Income Tax',
+        'Reported Business Income Tax'
+      );
+
+      // Withholding tax schedule total should agree with the credit carried to Section H.
+      addScheduleSubtotalCheck(
+        'section_h_wht_credit',
+        'section_h_wht_credit',
+        'Withholding Tax Schedule vs Section H Credit',
+        'Schedule Withholding Tax Credit = Section H Tax Withheld',
+        v('schWthdGrossTax'),
+        v('compuTaxLiaTaxWithHeld'),
+        'Schedule Withholding Tax Credit',
+        'Section H Tax Withheld'
+      );
+
+      const provisionalTaxPaid = v('compuTaxLiaTotProvTax');
+      const sectionHTaxWithheld = v('compuTaxLiaTaxWithHeld');
+      const selfAssessmentTaxPaid = v('compuTaxLiaSelfAss');
+      const reportedTotalTaxPaid = v('compuTaxLiaTotTaxPaid');
+      const calculatedTotalTaxPaid =
+        provisionalTaxPaid !== null &&
+        sectionHTaxWithheld !== null &&
+        selfAssessmentTaxPaid !== null
+          ? Number((provisionalTaxPaid + sectionHTaxWithheld + selfAssessmentTaxPaid).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_h_total_credits',
+        'section_h_total_credits',
+        'Section H Total Tax Credits / Paid Arithmetic',
+        'Provisional Tax + Tax Withheld + Self-Assessment Tax Paid = Total Tax Credits / Paid',
+        calculatedTotalTaxPaid,
+        reportedTotalTaxPaid,
+        'Calculated Total Tax Credits / Paid',
+        'Reported Total Tax Credits / Paid'
+      );
+
+      const aggregateTaxLiability = v('compuTaxLiaAggregateTaxLia');
+      const reportedTaxPayable = v('incomeTaxPayableNewlyAdded');
+      const reportedTaxRefund = v('compuTaxLiaRefund');
+      const expectedTaxPayable =
+        aggregateTaxLiability !== null && reportedTotalTaxPaid !== null
+          ? Number(Math.max(0, aggregateTaxLiability - reportedTotalTaxPaid).toFixed(2))
+          : null;
+      const expectedTaxRefund =
+        aggregateTaxLiability !== null && reportedTotalTaxPaid !== null
+          ? Number(Math.max(0, reportedTotalTaxPaid - aggregateTaxLiability).toFixed(2))
+          : null;
+      addScheduleSubtotalCheck(
+        'section_h_net_payable',
+        'section_h_net_payable',
+        'Section H Net Tax Payable',
+        'Maximum of (Aggregate Tax Liability - Total Tax Credits / Paid, 0) = Net Tax Payable',
+        expectedTaxPayable,
+        reportedTaxPayable,
+        'Calculated Net Tax Payable',
+        'Reported Net Tax Payable'
+      );
+      addScheduleSubtotalCheck(
+        'section_h_refund',
+        'section_h_refund',
+        'Section H Tax Refundable',
+        'Maximum of (Total Tax Credits / Paid - Aggregate Tax Liability, 0) = Tax Refundable',
+        expectedTaxRefund,
+        reportedTaxRefund,
+        'Calculated Tax Refundable',
+        'Reported Tax Refundable'
+      );
+
       // P&L Tax Expense vs Section C/H Assessed Tax
       const plTax = v('prftLossProvIncmTax');
       const assessedTax = v('compuTaxLiaAggregateTaxLia') ?? v('chrgIncmTaxAsetBsnsTaxAmnt');
