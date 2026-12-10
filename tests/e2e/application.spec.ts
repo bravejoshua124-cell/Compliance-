@@ -36,6 +36,17 @@ test.describe('URA analysis application', () => {
     await page.screenshot({ path: 'test-results/upload-results-desktop.png', fullPage: true });
   });
 
+  test('loads sample returns and renders cash-flow assumptions and supporting notes', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await expect(page.locator('main').getByRole('heading', { name: /DUCTUS PHARMACEUTICALS LIMITED/i })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Statement of Cash Flows' }).click();
+    await expect(page.getByRole('heading', { name: /Statement of Cash Flows \(Indirect Method/i })).toBeVisible();
+    await expect(page.getByText('Assumptions & Notes')).toBeVisible();
+    await expect(page.getByText('Basis / Classification')).toBeVisible();
+  });
+
   test('keeps the navigation usable at a mobile viewport', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
