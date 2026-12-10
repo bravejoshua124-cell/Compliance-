@@ -911,7 +911,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
-                  {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+                  {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Rate', 'Expected WHT (UGX)', 'Tax remitted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {transactionReconciliation.rows.slice(0, 200).map((row) => (
@@ -921,6 +921,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <td className="px-3 py-2">{row.payment.counterpartyName || row.payment.counterpartyTin || '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
+                      <td className="px-3 py-2">{row.payment.taxRate !== null ? `${row.payment.taxRate}%` : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.amount !== null && row.payment.taxRate !== null ? formatUgx(row.payment.amount * row.payment.taxRate / 100) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxRemitted !== null ? formatUgx(row.payment.taxRemitted) : '—'}</td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
                       <td className="px-3 py-2">{row.status}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
@@ -969,6 +972,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     <td className="px-3 py-2 text-slate-700">
                       <div>{rec.fileName}</div>
                       {rec.notes && <div className="text-[11px] text-slate-500">{rec.notes}</div>}
+                      {rec.transactionRowsTruncated && <div className="text-[11px] text-amber-700">Transaction review limited to 5,000 rows for this FY</div>}
                     </td>
                     <td className="px-3 py-2 text-right font-mono-num">
                       {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
