@@ -27,6 +27,7 @@ import {
 import { formatPercent, formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
 import {
   buildExternalVarianceAnalysis,
+  buildExternalTransactionReconciliation,
   getPeriodDurationDays,
 } from '../engine/riskAndValidationEngine';
 import type { StandardCheckStatus } from '../engine/financialStatementsEngine';
@@ -86,6 +87,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const varianceByYear = useMemo(
     () => buildExternalVarianceAnalysis(sortedReturns, externalRecords),
     [sortedReturns, externalRecords]
+  );
+  const transactionReconciliation = useMemo(
+    () => buildExternalTransactionReconciliation(externalRecords),
+    [externalRecords]
   );
 
   const kpiSummary = useMemo(() => {
@@ -578,6 +583,27 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </select>
                     </div>
 
+                    {([
+                      ['taxpayerTinCol', 'Taxpayer TIN Column'],
+                      ['counterpartyTinCol', 'Counterparty TIN Column'],
+                      ['returnNumberCol', 'WHT Return Number Column'],
+                      ['taxRateCol', 'Tax Rate Column'],
+                      ['taxRemittedCol', 'Tax Remitted Column'],
+                      ['descriptionCol', 'Transaction Description Column'],
+                    ] as const).map(([key, label]) => (
+                      <div key={key}>
+                        <label className="block font-medium text-slate-700">{label}</label>
+                        <select
+                          value={mapping[key]}
+                          onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })}
+                          className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                        >
+                          <option value="">-- None --</option>
+                          {activeSheet.headers.map((header) => <option key={header} value={header}>{header}</option>)}
+                        </select>
+                      </div>
+                    ))}
+
                     <div>
                       <label className="block font-medium text-slate-700">Notes (Optional)</label>
                       <input
@@ -856,6 +882,57 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             );
           })}
         </div>
+      )}
+
+      {/* Transaction-level EFRIS / WHT reconciliation */}
+      {(transactionReconciliation.efrisCount > 0 || transactionReconciliation.whtCount > 0) && (
+        <section className="border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS sales vs WHT payments</h3>
+            <p className="mt-1 text-xs text-slate-600">Uses supplier/customer TINs, transaction dates and amount proximity. WHT return numbers are retained for traceability and are not treated as EFRIS invoice references.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+            {[
+              ['EFRIS invoices', transactionReconciliation.efrisCount],
+              ['WHT payments', transactionReconciliation.whtCount],
+              ['Potential matches', transactionReconciliation.matchedCount],
+              ['Unmatched WHT', transactionReconciliation.unmatchedCount],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-slate-50 p-3">
+                <div className="text-[11px] text-slate-500">{label}</div>
+                <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+              </div>
+            ))}
+          </div>
+          {transactionReconciliation.truncated && (
+            <p className="mx-4 mb-3 border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">At least one imported dataset exceeded the 5,000 transaction-per-financial-year review limit. Some rows are retained only in the annual totals and are excluded from matching. Re-import by period or split the file to review all transactions.</p>
+          )}
+          {transactionReconciliation.rows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-slate-100 text-slate-700"><tr>
+                  {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {transactionReconciliation.rows.slice(0, 200).map((row) => (
+                    <tr key={row.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
+                      <td className="px-3 py-2">{row.payment.taxpayerTin || 'TIN missing'}</td>
+                      <td className="px-3 py-2">{row.payment.counterpartyName || row.payment.counterpartyTin || '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount ?? row.payment.amount !== null ? formatUgx(row.payment.grossAmount ?? row.payment.amount) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
+                      <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
+                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="px-4 pb-4 text-xs text-slate-500">Import line-level EFRIS sales and WHT third-party schedules to view invoice/payment matches.</p>
+          )}
+        </section>
       )}
 
       {/* Uploaded Datasets Register */}
