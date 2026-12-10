@@ -301,17 +301,39 @@ function suggestMappingForHeaders(
     /tax\s*amount/i,
     /\bvat\b/i,
   ]);
-  const counterpartyCol = findBestHeaderCol(headers, [
-    /ministry|mda|agency|entity/i,
-    /withholding\s*agent/i,
-    /supplier|vendor/i,
-    /customer|buyer|client/i,
-    /counterparty|party\s*name/i,
-    /description|particulars/i,
-  ]);
+  const counterpartyCol = sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/^taxpayer\\s*name$/i, /tax\\s*payer\\s*name/i, /withholding\\s*agent/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/^supplier\\s*name$/i, /supplier|vendor|payee/i])
+    : sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/tax\\s*payer\\s*buyer\\s*name/i, /buyer|customer|client/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/legal\\s*name/i, /seller|supplier|vendor/i])
+    : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
-    /fdn|invoice\s*no|voucher|receipt|reference|ref\s*no|tin/i,
+    /fdn|fiscal document|invoice\\s*no|voucher|receipt|reference|ref\\s*no/i,
   ]);
+  const taxpayerTinCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/^seller\\s*tin$/i, /supplier\\s*identification\\s*number/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/taxpayer\\s*buyer\\s*tin/i, /^buyer\\s*tin$/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/supplier\\s*identification\\s*number/i, /^supplier\\s*tin$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/taxpayer\\s*identification\\s*number/i, /^taxpayer\\s*tin$/i])
+    : findBestHeaderCol(headers, [/taxpayer\\s*tin|supplier\\s*tin|seller\\s*tin/i]);
+  const counterpartyTinCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/taxpayer\\s*buyer\\s*tin/i, /^buyer\\s*tin$/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/^seller\\s*tin$/i, /supplier\\s*identification\\s*number/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/taxpayer\\s*identification\\s*number/i, /^taxpayer\\s*tin$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/supplier\\s*identification\\s*number/i, /^supplier\\s*tin$/i])
+    : findBestHeaderCol(headers, [/counterparty\\s*tin|buyer\\s*tin|supplier\\s*tin/i]);
+  const taxRateCol = findBestHeaderCol(headers, [/^tax\\s*rate$/i, /wht\\s*rate/i, /withholding\\s*rate/i]);
+  const taxRemittedCol = findBestHeaderCol(headers, [/tax\\s*remitted/i, /amount\\s*remitted/i]);
+  const descriptionCol = findBestHeaderCol(headers, [/item\\s*name/i, /business\\s*activity/i, /payment\\s*nature/i, /^description$/i]);
 
   return {
     fyCol,
@@ -321,6 +343,11 @@ function suggestMappingForHeaders(
     taxCol,
     counterpartyCol,
     refCol,
+    taxpayerTinCol,
+    counterpartyTinCol,
+    taxRateCol,
+    taxRemittedCol,
+    descriptionCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
   };
 }
@@ -687,6 +714,8 @@ export function buildExternalRecordsFromSheet(params: {
         ? purchRaw
         : computedSales ?? purchRaw;
       const isSalesSource = sourceType === 'efris_sales' || sourceType === 'wht_sales' || sourceType === 'ifmis';
+      const baseAmount = sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
+        ? purchRaw : computedSales;
       const taxpayerTinCol = mapping.taxpayerTinCol;
       const counterpartyTinCol = mapping.counterpartyTinCol;
       const counterpartyName = mapping.counterpartyCol ? String(row[mapping.counterpartyCol] ?? '').trim() : '';
@@ -705,10 +734,10 @@ export function buildExternalRecordsFromSheet(params: {
         counterpartyName,
         reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
         amount: sourceAmount,
-        netAmount: isSalesSource && sourceType === 'efris_sales' ? computedSales : null,
+        netAmount: sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
         grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
-          ? computedSales ?? purchRaw
-          : computedSales !== null && taxRaw !== null ? Number((computedSales + taxRaw).toFixed(2)) : computedSales,
+          ? baseAmount
+          : baseAmount !== null && taxRaw !== null ? Number((baseAmount + taxRaw).toFixed(2)) : baseAmount,
         taxAmount: taxRaw,
         taxRate,
         taxDeducted,
