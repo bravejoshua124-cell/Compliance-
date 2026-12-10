@@ -538,42 +538,145 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
-      // Part 3 Opening WDV Total blank check & vertical sum check
+      // Part 3: class-level allowance/closing WDV arithmetic and complete vertical totals.
+      // Missing class inputs must never be silently treated as zero.
       const totalRow = ret.wearAndTearClasses.find((c) => c.classKey === 'Total');
       const classRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
-      const openingSum = classRows.reduce(
-        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
-        0
-      );
-      const openingTotalStatus = totalRow ? getEffectiveFieldStatus(totalRow.openingWdv) : 'not_extracted';
-      const openingTotalVal = totalRow ? getEffectiveFieldValue(totalRow.openingWdv) : null;
-      checks.push(
-        makeReconCheck({
-          id: `recon_wt_part3_open_${ret.id}`,
-          canonicalKey: 'wt_part3_open',
-          category: 'Wear & Tear',
-          checkName: 'Wear & Tear Part 3 Opening WDV Sum vs Total Field',
-          returnId: ret.id,
-          financialYear: fy,
-          status:
-            openingTotalStatus === 'blank'
-              ? 'Requires manual review'
-              : openingTotalVal !== null && Math.abs(openingSum - openingTotalVal) <= 0.01
-              ? 'Passed'
-              : 'Failed',
-          expectedFormula: 'Sum(Classes I–IV Opening WDV) = wdvValBegOfYearTotal',
-          leftLabel: 'Calculated Sum of Classes I–IV Opening WDV',
-          leftValue: Number(openingSum.toFixed(2)),
-          rightLabel: `Reported Total Field (wdvValBegOfYearTotal: ${openingTotalStatus})`,
-          rightValue: openingTotalVal,
-          details:
-            openingTotalStatus === 'blank'
-              ? `Total field blank (class sum: UGX ${formatUgx(openingSum)})`
-              : Math.abs(openingSum - (openingTotalVal ?? 0)) <= 0.01
-              ? 'Part 3 Opening WDV sum: PASS'
-              : 'Part 3 Opening WDV sum mismatch',
-        })
-      );
+      const classRates: Record<'40' | '35' | '30' | '20', number> = {
+        '40': 0.40,
+        '35': 0.35,
+        '30': 0.30,
+        '20': 0.20,
+      };
+      const metricFields = [
+        { key: 'openingWdv', label: 'Opening WDV', pick: (r: (typeof classRows)[number]) => r.openingWdv },
+        { key: 'additions', label: 'Additions', pick: (r: (typeof classRows)[number]) => r.additions },
+        { key: 'disposals', label: 'Disposals', pick: (r: (typeof classRows)[number]) => r.disposals },
+        { key: 'netAmount', label: 'Net Amount', pick: (r: (typeof classRows)[number]) => r.netAmount },
+        { key: 'wearAndTearAllowance', label: 'Wear & Tear Allowance', pick: (r: (typeof classRows)[number]) => r.wearAndTearAllowance },
+        { key: 'closingWdv', label: 'Closing WDV', pick: (r: (typeof classRows)[number]) => r.closingWdv },
+      ];
+
+      for (const metric of metricFields) {
+        const classValues = classRows.map((row) => getEffectiveFieldValue(metric.pick(row)));
+        const totalValue = totalRow ? getEffectiveFieldValue(totalRow[metric.key as keyof typeof totalRow] as (typeof totalRow)['openingWdv']) : null;
+        const allClassesPresent = classRows.length === 4 && classValues.every((value) => value !== null);
+        const calculatedTotal = allClassesPresent
+          ? Number((classValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+          : null;
+        const difference =
+          calculatedTotal !== null && totalValue !== null
+            ? Math.abs(calculatedTotal - totalValue)
+            : null;
+        const missingCount = classValues.filter((value) => value === null).length;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_sum_${metric.key}_${ret.id}`,
+            canonicalKey: `wt_sum_${metric.key}`,
+            category: 'Wear & Tear',
+            checkName: `Schedule 2 Classes I–IV ${metric.label} Sum vs Total`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              difference === null
+                ? 'Requires manual review'
+                : difference <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: `Sum of Classes I–IV ${metric.label} = reported Total ${metric.label}`,
+            leftLabel: `Calculated Classes I–IV ${metric.label}`,
+            leftValue: calculatedTotal,
+            rightLabel: `Reported Total ${metric.label}`,
+            rightValue: totalValue,
+            details:
+              difference === null
+                ? `Cannot reconcile: ${missingCount} class value(s) missing or total field unavailable; four class rows are required.`
+                : difference <= 0.01
+                ? `Classes I–IV ${metric.label} total: PASS`
+                : `${metric.label} total mismatch: UGX ${formatUgx(difference)}`,
+          })
+        );
+      }
+
+      // Independently recalculate the declining-balance allowance from the
+      // reported net amount and the prescribed class rate, without replacing
+      // the taxpayer's reported allowance or closing WDV.
+      for (const row of classRows) {
+        if (!(row.classKey in classRates)) continue;
+        const rate = classRates[row.classKey as keyof typeof classRates];
+        const netAmount = getEffectiveFieldValue(row.netAmount);
+        const reportedAllowance = getEffectiveFieldValue(row.wearAndTearAllowance);
+        const reportedClosingWdv = getEffectiveFieldValue(row.closingWdv);
+        const expectedAllowance =
+          netAmount !== null ? Number((netAmount * rate).toFixed(2)) : null;
+        const expectedClosing =
+          netAmount !== null && reportedAllowance !== null
+            ? Number((netAmount - reportedAllowance).toFixed(2))
+            : null;
+        const allowanceDiff =
+          expectedAllowance !== null && reportedAllowance !== null
+            ? Math.abs(expectedAllowance - reportedAllowance)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_rate_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_rate_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Allowance Rate Check (${row.rateLabel})`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              allowanceDiff === null
+                ? 'Requires manual review'
+                : allowanceDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: `Net Amount × ${(rate * 100).toFixed(0)}% = Wear & Tear Allowance`,
+            leftLabel: 'Calculated Allowance',
+            leftValue: expectedAllowance,
+            rightLabel: 'Reported Wear & Tear Allowance',
+            rightValue: reportedAllowance,
+            details:
+              allowanceDiff === null
+                ? 'Net amount or reported allowance unavailable'
+                : allowanceDiff <= 0.01
+                ? 'Class allowance rate: PASS'
+                : `Allowance differs from rate calculation by UGX ${formatUgx(allowanceDiff)}`,
+          })
+        );
+
+        const closingDiff =
+          expectedClosing !== null && reportedClosingWdv !== null
+            ? Math.abs(expectedClosing - reportedClosingWdv)
+            : null;
+        checks.push(
+          makeReconCheck({
+            id: `recon_wt_close_${row.classKey}_${ret.id}`,
+            canonicalKey: `wt_close_${row.classKey}`,
+            category: 'Wear & Tear',
+            checkName: `${row.className} Closing WDV Arithmetic`,
+            returnId: ret.id,
+            financialYear: fy,
+            status:
+              closingDiff === null
+                ? 'Requires manual review'
+                : closingDiff <= 0.01
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Net Amount - Wear & Tear Allowance = Closing WDV',
+            leftLabel: 'Calculated Closing WDV',
+            leftValue: expectedClosing,
+            rightLabel: 'Reported Closing WDV',
+            rightValue: reportedClosingWdv,
+            details:
+              closingDiff === null
+                ? 'Net amount, allowance or closing WDV unavailable'
+                : closingDiff <= 0.01
+                ? 'Closing WDV arithmetic: PASS'
+                : `Closing WDV differs by UGX ${formatUgx(closingDiff)}`,
+          })
+        );
+      }
     }
 
     // 9. Blank/Missing fields summary check
@@ -693,12 +796,15 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       const prevWdvEnd = getEffectiveFieldValue(prev.fields['wdvAtEndYearTotal']);
       const prevClassRows = prev.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
       const currClassRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
-      const currOpenSum = currClassRows.reduce(
-        (acc, r) => acc + (getEffectiveFieldValue(r.openingWdv) ?? 0),
-        0
-      );
-      if (prevWdvEnd !== null && prevClassRows.length > 0 && currClassRows.length > 0) {
-        const wdvDiff = Math.abs(prevWdvEnd - currOpenSum);
+      const currOpeningValues = currClassRows.map((row) => getEffectiveFieldValue(row.openingWdv));
+      const currOpeningComplete =
+        currClassRows.length === 4 && currOpeningValues.every((value) => value !== null);
+      const currOpenSum = currOpeningComplete
+        ? Number((currOpeningValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
+        : null;
+      if (prevWdvEnd !== null && currClassRows.length > 0) {
+        const wdvDiff =
+          currOpenSum !== null ? Math.abs(prevWdvEnd - currOpenSum) : null;
         checks.push(
           makeReconCheck({
             id: `recon_wdv_roll_${prev.id}_${ret.id}`,
@@ -707,14 +813,21 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
             checkName: 'Wear & Tear WDV Continuity (Prior Closing → Opening)',
             returnId: ret.id,
             financialYear: `${prevFy} → ${fy}`,
-            status: wdvDiff <= 1 ? 'Passed' : 'Failed',
-            expectedFormula: 'Prior Closing WDV = Current Opening WDV',
+            status:
+              wdvDiff === null
+                ? 'Requires manual review'
+                : wdvDiff <= 1
+                ? 'Passed'
+                : 'Failed',
+            expectedFormula: 'Prior Closing WDV = Sum of Current Class I–IV Opening WDV',
             leftLabel: `${prevFy} Closing WDV`,
             leftValue: prevWdvEnd,
             rightLabel: `${fy} Sum of Class Opening WDV`,
-            rightValue: Number(currOpenSum.toFixed(2)),
+            rightValue: currOpenSum,
             details:
-              wdvDiff <= 1
+              wdvDiff === null
+                ? 'Current-year class opening WDV is incomplete; continuity cannot be concluded.'
+                : wdvDiff <= 1
                 ? 'WDV continuity: PASS'
                 : `WDV diff: UGX ${formatUgx(wdvDiff)}`,
           })
