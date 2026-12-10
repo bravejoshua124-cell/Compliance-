@@ -104,13 +104,17 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // 3. Inventory component & closing stock cross-check
       const invTotal = v('appFundTotalInventory');
-      const invSum = [
+      const inventoryComponents = [
         v('appFundInvntrStores'),
         v('appFundRawMtrlInvntry'),
         v('appFundStockInProgress'),
         v('appFundTradeGoods'),
-      ].reduce<number>((acc, x) => acc + (x ?? 0), 0);
-      const invCompDiff = invTotal !== null ? Math.abs(invSum - invTotal) : null;
+      ];
+      const invSum = inventoryComponents.every((value) => value !== null)
+        ? Number((inventoryComponents as number[]).reduce((acc, value) => acc + value, 0).toFixed(2))
+        : null;
+      const invCompDiff =
+        invTotal !== null && invSum !== null ? Math.abs(invSum - invTotal) : null;
       checks.push(
         makeReconCheck({
           id: `recon_inv_comp_${ret.id}`,
@@ -129,7 +133,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
               : 'Failed',
           expectedFormula: 'Sum(Inventory Lines) = Total Inventory',
           leftLabel: 'Sum of Inventory Sub-Lines',
-          leftValue: Number(invSum.toFixed(2)),
+          leftValue: invSum,
           rightLabel: 'Reported Total Inventory (appFundTotalInventory)',
           rightValue: invTotal,
           details:
@@ -247,15 +251,26 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
         })
       );
 
-      const otherInc = v('prftLossOtherTotalIncm') ?? 0;
-      const opExp = v('prftLossTotalOprtnlExp') ?? 0;
-      const othrExp = v('prftLossTotalOthrExpd') ?? 0;
-      const adminExp = v('prftLossTotalAdminExp') ?? 0;
-      const finExp = v('prftLossTotalFinclExp') ?? 0;
+      const pbtComponents = [
+        v('prftLossOtherTotalIncm'),
+        v('prftLossTotalOprtnlExp'),
+        v('prftLossTotalOthrExpd'),
+        v('prftLossTotalAdminExp'),
+        v('prftLossTotalFinclExp'),
+      ];
       const pbt = v('prftLossProfitBfrTax');
       const calcPbt =
-        gp !== null
-          ? Number((gp + otherInc - opExp - othrExp - adminExp - finExp).toFixed(2))
+        gp !== null && pbtComponents.every((value) => value !== null)
+          ? Number(
+              (
+                gp +
+                (pbtComponents[0] as number) -
+                (pbtComponents[1] as number) -
+                (pbtComponents[2] as number) -
+                (pbtComponents[3] as number) -
+                (pbtComponents[4] as number)
+              ).toFixed(2)
+            )
           : null;
       const pbtDiff = calcPbt !== null && pbt !== null ? Math.abs(calcPbt - pbt) : null;
       checks.push(
@@ -290,10 +305,15 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // P&L Other Expenses dynamic rows sum vs total_prftLossOtherExpns_4
       if (ret.otherExpenses.length > 0) {
-        const dynSum = ret.otherExpenses.reduce((acc, r) => acc + (r.amount ?? 0), 0);
+        const dynamicAmounts = ret.otherExpenses.map((row) => row.amount);
+        const dynSum = dynamicAmounts.every((amount) => amount !== null)
+          ? Number((dynamicAmounts as number[]).reduce((acc, amount) => acc + amount, 0).toFixed(2))
+          : null;
         const reportedOtherTotal = v('prftLossTotalOthrExpd');
         const otherDiff =
-          reportedOtherTotal !== null ? Math.abs(dynSum - reportedOtherTotal) : null;
+          reportedOtherTotal !== null && dynSum !== null
+            ? Math.abs(dynSum - reportedOtherTotal)
+            : null;
         checks.push(
           makeReconCheck({
             id: `recon_other_exp_${ret.id}`,
@@ -310,7 +330,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
                 : 'Failed',
             expectedFormula: 'Sum(Other Expenses rows) = Total Other Expenses',
             leftLabel: `Sum of ${ret.otherExpenses.length} Itemized Rows`,
-            leftValue: Number(dynSum.toFixed(2)),
+            leftValue: dynSum,
             rightLabel: 'Reported Total Other Expenses',
             rightValue: reportedOtherTotal,
             details:
@@ -974,11 +994,13 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
       // Retained Earnings Roll-forward: Prior RE + Current PAT - Proposed Dividends = Current RE
       const prevRe = getEffectiveFieldValue(prev.fields['scrFundProfitLoss']);
       const currPat = v('prftLossProfitAfterTax');
-      const currDiv = v('prftLossPropsdDividend') ?? 0;
+      const currDiv = v('prftLossPropsdDividend');
       const currRe = v('scrFundProfitLoss');
       if (prevRe !== null && currPat !== null && currRe !== null) {
-        const expectedRe = Number((prevRe + currPat - currDiv).toFixed(2));
-        const reRollDiff = Math.abs(expectedRe - currRe);
+        const expectedRe =
+          currDiv !== null ? Number((prevRe + currPat - currDiv).toFixed(2)) : null;
+        const reRollDiff =
+          expectedRe !== null ? Math.abs(expectedRe - currRe) : null;
         checks.push(
           makeReconCheck({
             id: `recon_re_roll_${prev.id}_${ret.id}`,
@@ -988,18 +1010,22 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
             returnId: ret.id,
             financialYear: `${prevFy} → ${fy}`,
             status:
-              reRollDiff <= 0.01
+              reRollDiff === null
+                ? 'Requires manual review'
+                : reRollDiff <= 0.01
                 ? 'Passed'
                 : reRollDiff <= TOLERANCE
                 ? 'Requires manual review'
                 : 'Failed',
-            expectedFormula: 'Prior RE + PAT - Dividends = Closing RE',
-            leftLabel: 'Expected Retained Earnings',
+            expectedFormula: 'Prior RE + Reported Proposed Dividends + PAT = Closing RE (verify appropriation basis)',
+            leftLabel: 'Calculated Retained Earnings',
             leftValue: expectedRe,
             rightLabel: `Reported ${fy} Retained Earnings`,
             rightValue: currRe,
             details:
-              reRollDiff <= 0.01
+              reRollDiff === null
+                ? 'Proposed dividends are unavailable; retained earnings continuity cannot be concluded.'
+                : reRollDiff <= 0.01
                 ? 'RE roll-forward: PASS'
                 : `RE roll-forward diff: UGX ${formatUgx(reRollDiff)}`,
           })
@@ -1355,10 +1381,10 @@ export function runRiskAnalysis(
 
     // 2. Retained Earnings vs PAT mismatch within first / stub year
     const pat = ind.profitAfterTax;
-    const bf = getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']) ?? 0;
-    const div = getEffectiveFieldValue(ret.fields['prftLossPropsdDividend']) ?? 0;
+    const bf = getEffectiveFieldValue(ret.fields['prftLossBalProfitBfwd']);
+    const div = getEffectiveFieldValue(ret.fields['prftLossPropsdDividend']);
     const re = ind.retainedEarnings;
-    if (pat !== null && re !== null && Math.abs(bf + pat - div - re) > 100) {
+    if (pat !== null && bf !== null && div !== null && re !== null && Math.abs(bf + pat - div - re) > 100) {
       const gap = Number((bf + pat - div - re).toFixed(2));
       risks.push({
         id: `risk_re_gap_${ret.id}`,
@@ -1429,7 +1455,7 @@ export function runRiskAnalysis(
       /damaged|write\s*off|csr|social|donat|penalt|fine|entertain|accommod|related/i.test(e.description)
     );
     for (const item of sensitiveOther) {
-      if ((item.amount ?? 0) >= 500_000) {
+      if (item.amount !== null && item.amount >= 500_000) {
         risks.push({
           id: `risk_sensitive_other_${ret.id}_${item.sourceId}`,
           severity: 'Medium',
