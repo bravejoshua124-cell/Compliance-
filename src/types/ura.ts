@@ -377,6 +377,7 @@ export interface ExternalTransactionRecord {
   counterpartyTin: string;
   counterpartyName: string;
   reference: string;
+  returnNumber?: string;
   amount: number | null;
   netAmount: number | null;
   grossAmount: number | null;
