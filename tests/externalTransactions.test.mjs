@@ -106,3 +106,31 @@ test('same-party WHT payments without a nearby invoice remain timing differences
   assert.equal(result.rows[0].status, 'Timing difference – review');
   assert.equal(result.unmatchedCount, 0);
 });
+
+test('WHT supplier payments are matched against EFRIS purchases using taxpayer and supplier TIN roles', () => {
+  const efrisPurchase = {
+    id: 'efris-purchase-1', sourceType: 'efris_purchases', financialYear: '2024/25',
+    transactionDate: '20/06/2025', taxpayerTin: '1000507394', taxpayerName: 'ISINGIRO DISTRICT LOCAL GOVERNMENT',
+    counterpartyTin: '1000358204', counterpartyName: 'BLOCK TECHNICAL SERVICES LTD',
+    reference: 'PUR-FDN-1', amount: 46107016, netAmount: 46107016, grossAmount: 54406278.88,
+    taxAmount: 8299262.88, taxRate: null, taxDeducted: null, taxRemitted: null,
+    description: 'Building works', sourceFile: 'efris-purchases.xlsx', sourceRow: 2,
+  };
+  const whtPurchase = {
+    id: 'wht-purchase-1', sourceType: 'wht_purchases', financialYear: '2024/25',
+    transactionDate: '30/06/2025', taxpayerTin: '1000507394', taxpayerName: 'ISINGIRO DISTRICT LOCAL GOVERNMENT',
+    counterpartyTin: '1000358204', counterpartyName: 'BLOCK TECHNICAL SERVICES LTD',
+    reference: '', returnNumber: 'PSOL26025491880', amount: 46107016, netAmount: null,
+    grossAmount: 46107016, taxAmount: 2766420.96, taxRate: 6, taxDeducted: 2766420.96,
+    taxRemitted: 2766420.96, description: 'Supplies and Government Payment',
+    sourceFile: 'wht-purchases.xlsx', sourceRow: 2,
+  };
+  const records = [
+    { id: 'ep', sourceType: 'efris_purchases', financialYear: '2024/25', fileName: 'efris-purchases.xlsx', uploadedAt: '', entryMode: 'file_upload', salesAmount: null, purchasesAmount: 46107016, taxAmount: 8299262.88, recordCount: 1, periodCoverage: 'June', transactionRows: [efrisPurchase] },
+    { id: 'wp', sourceType: 'wht_purchases', financialYear: '2024/25', fileName: 'wht-purchases.xlsx', uploadedAt: '', entryMode: 'file_upload', salesAmount: null, purchasesAmount: 46107016, taxAmount: 2766420.96, recordCount: 1, periodCoverage: 'June', transactionRows: [whtPurchase] },
+  ];
+  const result = buildExternalTransactionReconciliation(records);
+  assert.equal(result.purchaseMatchedCount, 1);
+  assert.equal(result.purchaseUnmatchedCount, 0);
+  assert.equal(result.purchaseRows[0].invoice?.reference, 'PUR-FDN-1');
+});
