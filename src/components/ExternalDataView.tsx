@@ -939,6 +939,54 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </section>
       )}
 
+      {(transactionReconciliation.efrisPurchaseCount > 0 || transactionReconciliation.whtPurchaseCount > 0) && (
+        <section className="border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS purchases vs WHT supplier payments</h3>
+            <p className="mt-1 text-xs text-slate-600">Checks whether supplier payments reported by the taxpayer or withholding agents can be associated with incoming EFRIS invoices. A match does not establish deductibility or entitlement to input VAT.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+            {[
+              ['EFRIS purchase invoices', transactionReconciliation.efrisPurchaseCount],
+              ['WHT supplier payments', transactionReconciliation.whtPurchaseCount],
+              ['Potential matches', transactionReconciliation.purchaseMatchedCount],
+              ['Unmatched payments', transactionReconciliation.purchaseUnmatchedCount],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-slate-50 p-3">
+                <div className="text-[11px] text-slate-500">{label}</div>
+                <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+              </div>
+            ))}
+          </div>
+          {transactionReconciliation.purchaseRows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-slate-100 text-slate-700"><tr>
+                  {['Payment date', 'Supplier / payee', 'Supplier TIN', 'Taxpayer / payer', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'EFRIS date / FDN', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {transactionReconciliation.purchaseRows.slice(0, 200).map((row) => (
+                    <tr key={row.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
+                      <td className="px-3 py-2">{row.payment.counterpartyName || '—'}</td>
+                      <td className="px-3 py-2">{row.payment.counterpartyTin || '—'}</td>
+                      <td className="px-3 py-2">{row.payment.taxpayerName || row.payment.taxpayerTin || '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
+                      <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
+                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="px-4 pb-4 text-xs text-slate-500">Import EFRIS purchases and WHT purchases/payments to view supplier-level matching.</p>
+          )}
+        </section>
+      )}
+
       {/* Uploaded Datasets Register */}
       <div className="border border-slate-200 bg-white">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
