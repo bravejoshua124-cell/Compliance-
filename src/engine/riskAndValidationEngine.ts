@@ -2539,7 +2539,7 @@ export interface ExternalTransactionMatchRow {
 
 function parseExternalDmy(value: string | null): number | null {
   if (!value) return null;
-  const match = value.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/);
+  const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!match) return null;
   const day = Number(match[1]);
   const month = Number(match[2]);
