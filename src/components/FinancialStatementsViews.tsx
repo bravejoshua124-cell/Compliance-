@@ -82,9 +82,9 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
             Operating, Investing & Financing cash flows (UGX; outflows in brackets)
           </p>
           <p className="mt-2 max-w-4xl text-[11px] leading-relaxed text-slate-600">
-            Reported = filed-return figure. Calculated = arithmetic from reported inputs. Estimated = an indicative proxy, not confirmed cash movement.
+            Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative proxy, not confirmed cash movement.
             Verify estimates against bank, loan, asset-purchase and dividend records before relying on this statement.
-            {showTechnicalNotes ? ' Detailed mode shows the basis and supporting notes for each line.' : ' Detailed Review View shows line-by-line assumptions and classifications.'}
+            {showTechnicalNotes ? ' Detailed mode shows the full basis and supporting notes.' : ' Estimated and calculated amounts are tagged in the table; Detailed Review View shows the full notes.'}
           </p>
         </div>
         <div className="text-xs text-slate-500">
@@ -211,10 +211,22 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                           className="px-3 py-2 text-right font-mono-num whitespace-nowrap"
                         >
                           {cell && cell.amount !== null ? (
-                            formatAccountingUgx(cell.amount)
+                            showTechnicalNotes ? (
+                              formatAccountingUgx(cell.amount)
+                            ) : (
+                              <div>
+                                <div>{formatAccountingUgx(cell.amount)}</div>
+                                {cell.basis === 'Estimated' && (
+                                  <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est.</div>
+                                )}
+                                {cell.basis === 'Calculated' && (
+                                  <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div>
+                                )}
+                              </div>
+                            )
                           ) : cell ? (
                             <span className="font-sans text-[11px] italic text-amber-700">
-                              {cell.basis}
+                              {cell.basis === 'Requires supporting information' ? 'Review required' : cell.basis}
                             </span>
                           ) : (
                             <span className="font-sans text-[11px] text-slate-400">N/A</span>
