@@ -254,6 +254,67 @@ test('synthetic Schedule 1, Section C/H and modern Schedule 2 reconcile', () => 
   assert.equal(getCheck(checks, 'wt_legacy_class4'), undefined, 'zero legacy Class IV row should not create a review flag');
 });
 
+test('modern Schedule 2 totals ignore the unused legacy fourth class column', () => {
+  const rows = makeModernScheduleRows();
+  const legacy = rows.find((row) => row.classKey === '20');
+  for (const key of ['openingWdv', 'additions', 'disposals', 'netAmount', 'wearAndTearAllowance', 'closingWdv']) {
+    legacy[key] = makeField(`legacy_${key}`, null);
+  }
+  const ret = makeReturn({
+    fields: makeCompleteTaxFields(),
+    sections: { taxComputation: true, wearAndTear: true },
+    wearAndTearClasses: rows,
+  });
+  const checks = runReconciliationChecks([ret]);
+  assert.equal(getCheck(checks, 'wt_sum_netAmount')?.status, 'Passed');
+});
+
+test('pre-July 2021 Schedule 2 retains the four historical depreciation rates', () => {
+  const values = [
+    ['40', 100000, 40000],
+    ['35', 100000, 35000],
+    ['30', 100000, 30000],
+    ['20', 100000, 20000],
+  ];
+  const rows = values.map(([key, base, allowance]) =>
+    makeClassRow(key, {
+      openingWdv: base,
+      additions: 0,
+      disposals: 0,
+      netAmount: base,
+      wearAndTearAllowance: allowance,
+      closingWdv: base - allowance,
+    })
+  );
+  const keys = ['openingWdv', 'additions', 'disposals', 'netAmount', 'wearAndTearAllowance', 'closingWdv'];
+  const total = Object.fromEntries(
+    keys.map((key) => [key, rows.reduce((sum, row) => sum + row[key].value, 0)])
+  );
+  rows.push(makeClassRow('Total', total));
+  const ret = makeReturn({
+    id: 'synthetic-2020',
+    periodFrom: '01/07/2020',
+    financialYear: '2020/21',
+    sections: { wearAndTear: true },
+    wearAndTearClasses: rows,
+  });
+  const checks = runReconciliationChecks([ret]);
+  for (const key of ['40', '35', '30', '20']) {
+    assert.equal(getCheck(checks, `wt_rate_${key}`)?.status, 'Passed');
+  }
+});
+
+test('Schedule 2 does not assume a depreciation regime when the return period is unavailable', () => {
+  const ret = makeReturn({
+    fields: makeCompleteTaxFields(),
+    sections: { taxComputation: true, wearAndTear: true },
+    wearAndTearClasses: makeModernScheduleRows(),
+  });
+  ret.metadata.periodFrom = '';
+  const checks = runReconciliationChecks([ret]);
+  assert.equal(getCheck(checks, 'wt_regime_unknown')?.status, 'Requires manual review');
+});
+
 test('Schedule 1 component subtotal becomes manual review when any component is missing', () => {
   const fields = makeCompleteTaxFields();
   delete fields.donation;
