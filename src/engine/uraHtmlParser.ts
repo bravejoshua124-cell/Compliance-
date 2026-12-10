@@ -1183,7 +1183,7 @@ export function parseSpreadsheetReturn(
   ];
 
   const fileIdentity = fileName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) || 'unnamed-file';
-  let detectedTin = defaultMeta?.tin || \`SUPPORTING-\${fileIdentity}\`;
+  let detectedTin = defaultMeta?.tin || 'SUPPORTING-' + fileIdentity;
   let detectedName = defaultMeta?.taxpayerName || fileName.replace(/\.(xlsx|xls|csv)$/i, '');
   let detectedFy = defaultMeta?.financialYear || 'Unknown FY';
 
