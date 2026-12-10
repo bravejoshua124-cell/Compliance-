@@ -465,17 +465,17 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         amount: hasS2Add ? Number((-s2Add!).toFixed(2)) : null,
         basis: hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
         assumptionNote: hasS2Add
-          ? 'Sch. 2 additions; cash settlement unverified'
+          ? 'Schedule 2 additions are an indicative PPE outflow only; payment and timing are not verified.'
           : 'Prior BS unavailable; Schedule 2 additions not extracted',
       });
       if (hasS2Disp) {
         lines.push({
           id: 'cf_inv_s2_disp',
           section: 'Investing Activities',
-          label: 'Disposal Proceeds from Fixed Assets (per Schedule 2 Disposals)',
+          label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
           amount: s2Disp,
           basis: 'Estimated',
-          assumptionNote: 'Sch. 2 disposals',
+          assumptionNote: 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
         });
       }
       netInvestingCashFlow =
@@ -506,7 +506,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       lines.push({
         id: 'cf_fin_div',
         section: 'Financing Activities',
-        label: 'Dividends Paid',
+        label: 'Indicative Dividends Settled (Provision Roll-Forward; verify payment)',
         amount: null,
         basis: 'Requires supporting information',
         assumptionNote: 'Proposed dividend is not evidence of cash dividends paid; opening and closing dividend provisions are required.',
@@ -786,7 +786,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       lines.push({
         id: 'cf_inv_disp',
         section: 'Investing Activities',
-        label: 'Proceeds from Disposal of Fixed Assets',
+        label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
         amount: s2Disp,
         basis: 'Estimated',
         assumptionNote: 'Sch. 2 disposals',
@@ -800,7 +800,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         label: '(Acquisition) / Disposal of Investments',
         amount: Number((-dInvst).toFixed(2)),
         basis: 'Estimated',
-        assumptionNote: `BS Investments: ${formatUgx(invstPrev)} → ${formatUgx(invstCurr)}`,
+        assumptionNote: `Balance-sheet movement: ${formatUgx(invstPrev)} → ${formatUgx(invstCurr)}; used as a cash proxy, not verified cash flow.`,
       });
     }
 
@@ -841,18 +841,18 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     lines.push({
       id: 'cf_fin_sc',
       section: 'Financing Activities',
-      label: 'Proceeds from Issue of Share Capital',
+      label: 'Share Capital Movement (Balance-Sheet Proxy)',
       amount: dSc,
       basis: dSc !== null ? (dSc === 0 ? 'Calculated' : 'Estimated') : 'Not available',
-      assumptionNote: `BS Share Capital: ${formatUgx(scPrev)} → ${formatUgx(scCurr)}`,
+      assumptionNote: `Balance-sheet movement: ${formatUgx(scPrev)} → ${formatUgx(scCurr)}; cash receipt and non-cash movements are unverified.`,
     });
     lines.push({
       id: 'cf_fin_loans',
       section: 'Financing Activities',
-      label: 'Net Proceeds / (Repayments) of Borrowings & Loans',
+      label: 'Movement in Borrowings & Loans (Balance-Sheet Proxy)',
       amount: dLoan,
       basis: dLoan !== null ? (dLoan === 0 ? 'Calculated' : 'Estimated') : 'Not available',
-      assumptionNote: `BS Loans: ${formatUgx(loanPrev)} → ${formatUgx(loanCurr)}`,
+      assumptionNote: `Balance-sheet movement: ${formatUgx(loanPrev)} → ${formatUgx(loanCurr)}; cash drawdowns, repayments and non-cash movements are unverified.`,
     });
     lines.push({
       id: 'cf_fin_div',
@@ -860,7 +860,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       label: 'Dividends Paid',
       amount: divCashEst !== null ? Number((-divCashEst).toFixed(2)) : null,
       basis: divCashEst === null ? 'Not available' : divCashEst === 0 ? 'Calculated' : 'Estimated',
-      assumptionNote: 'Opening dividend provision + proposed dividend - closing dividend provision.',
+      assumptionNote: 'Estimate: opening dividend provision + proposed dividend - closing dividend provision. Verify declarations, actual payments and non-cash adjustments.',
     });
 
     netFinancingCashFlow =
