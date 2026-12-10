@@ -789,7 +789,7 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
         amount: s2Disp,
         basis: 'Estimated',
-        assumptionNote: 'Sch. 2 disposals',
+        assumptionNote: 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
       });
     }
 
@@ -1504,7 +1504,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_inv_s2_add: {
     canonicalId: 'cf_inv_ppe',
-    label: 'Purchase of Property, Plant & Equipment',
+    label: 'PPE Additions (Cash Payment Unverified)',
     orderRank: 110,
   },
   cf_inv_ppe: {
@@ -1514,7 +1514,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_inv_s2_disp: {
     canonicalId: 'cf_inv_disp',
-    label: 'Proceeds from Disposal of Fixed Assets',
+    label: 'Fixed-Asset Disposal Amount (Cash Proceeds Unverified)',
     orderRank: 120,
   },
   cf_inv_disp: {
@@ -1530,7 +1530,7 @@ const CASH_FLOW_CANONICAL_MAP: Record<
   },
   cf_fin_shares: {
     canonicalId: 'cf_fin_sc',
-    label: 'Proceeds from Issue of Share Capital',
+    label: 'Share Capital Movement (Cash Receipt Unverified)',
     orderRank: 210,
   },
   cf_fin_sc: {
