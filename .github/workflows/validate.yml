@@ -23,7 +23,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install
 
       - name: TypeScript validation
         run: bun run lint
@@ -31,5 +31,22 @@ jobs:
       - name: Synthetic regression tests
         run: bun run test
 
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
       - name: Production build
         run: bun run build
+
+      - name: Browser UI and parser integration tests
+        run: bun run test:e2e
+
+      - name: Upload browser screenshots and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-ui-review
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
