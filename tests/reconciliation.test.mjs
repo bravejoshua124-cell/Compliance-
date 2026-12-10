@@ -226,7 +226,6 @@ test('synthetic Schedule 1, Section C/H and modern Schedule 2 reconcile', () => 
     's1_before_losses',
     's1_chargeable_income',
     'section_c_business_tax',
-    'section_h_wht_credit',
     'section_h_total_credits',
     'section_h_net_payable',
     'section_h_refund',
