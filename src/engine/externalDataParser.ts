@@ -76,6 +76,7 @@ export interface ColumnMappingConfig {
   counterpartyCol: string;
   refCol: string;
   taxpayerTinCol: string;
+  taxpayerNameCol: string;
   counterpartyTinCol: string;
   taxRateCol: string;
   taxRemittedCol: string;
@@ -332,6 +333,15 @@ function suggestMappingForHeaders(
     : sourceType === 'wht_purchases'
     ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
+  const taxpayerNameCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/^legal\\s*name$/i, /seller\\s*name/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/tax\\s*payer\\s*buyer\\s*name/i, /buyer\\s*name/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/^supplier\\s*name$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/^taxpayer\\s*name$/i])
+    : findBestHeaderCol(headers, [/taxpayer\\s*name|supplier\\s*name|seller\\s*name/i]);
   const counterpartyTinCol = sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'efris_purchases'
@@ -355,6 +365,7 @@ function suggestMappingForHeaders(
     counterpartyCol,
     refCol,
     taxpayerTinCol,
+    taxpayerNameCol,
     counterpartyTinCol,
     taxRateCol,
     taxRemittedCol,
@@ -737,11 +748,12 @@ export function buildExternalRecordsFromSheet(params: {
       const remitted = mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
       const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases') ? taxRaw : null;
       grp.transactions.push({
-        id: `exttxn_${grp.count}_${grp.transactions.length}_${Math.random().toString(36).slice(2, 7)}`,
+        id: `exttxn_${fileName}_${rowIndex + 2}`,
         sourceType,
         financialYear: fy,
         transactionDate: normalizedDate,
         taxpayerTin: taxpayerTinCol ? String(row[taxpayerTinCol] ?? '').trim() : '',
+        taxpayerName: mapping.taxpayerNameCol ? String(row[mapping.taxpayerNameCol] ?? '').trim() : '',
         counterpartyTin: counterpartyTinCol ? String(row[counterpartyTinCol] ?? '').trim() : '',
         counterpartyName,
         reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
