@@ -559,7 +559,7 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       for (const metric of metricFields) {
         const classValues = classRows.map((row) => getEffectiveFieldValue(metric.pick(row)));
-        const totalValue = totalRow ? getEffectiveFieldValue(totalRow[metric.key as keyof typeof totalRow] as (typeof totalRow)['openingWdv']) : null;
+        const totalValue = totalRow ? getEffectiveFieldValue(metric.pick(totalRow)) : null;
         const allClassesPresent = classRows.length === 4 && classValues.every((value) => value !== null);
         const calculatedTotal = allClassesPresent
           ? Number((classValues as number[]).reduce((sum, value) => sum + value, 0).toFixed(2))
@@ -794,7 +794,6 @@ export function runReconciliationChecks(sortedReturns: ParsedReturn[]): Reconcil
 
       // Wear & Tear Closing WDV vs Next Year Opening WDV
       const prevWdvEnd = getEffectiveFieldValue(prev.fields['wdvAtEndYearTotal']);
-      const prevClassRows = prev.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
       const currClassRows = ret.wearAndTearClasses.filter((c) => c.classKey !== 'Total');
       const currOpeningValues = currClassRows.map((row) => getEffectiveFieldValue(row.openingWdv));
       const currOpeningComplete =
