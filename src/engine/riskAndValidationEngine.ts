@@ -2528,3 +2528,91 @@ export function runRiskAnalysis(
   const order: Record<RiskFlag['severity'], number> = { High: 0, Medium: 1, Low: 2, Info: 3 };
   return risks.sort((a, b) => order[a.severity] - order[b.severity]);
 }
+
+export interface ExternalTransactionMatchRow {
+  id: string;
+  payment: import('../types/ura').ExternalTransactionRecord;
+  invoice: import('../types/ura').ExternalTransactionRecord | null;
+  status: 'Possible match – amount, party and date' | 'Possible – partial payment / amount basis' | 'Possible – multiple invoices' | 'Timing difference – review' | 'Unmatched – no same-party EFRIS invoice';
+  amountDifference: number | null;
+}
+
+function parseExternalDmy(value: string | null): number | null {
+  if (!value) return null;
+  const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const timestamp = Date.UTC(year, month - 1, day);
+  const date = new Date(timestamp);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? timestamp : null;
+}
+
+/**
+ * Reconciles WHT third-party payment lines to EFRIS sales lines.
+ * A match is an investigation aid only: payment and invoice dates/bases may differ.
+ */
+export function buildExternalTransactionReconciliation(
+  externalRecords: ExternalSummaryRecord[] = [],
+  dateWindowDays = 180,
+  amountTolerancePct = 2,
+  absoluteTolerance = 5000
+): { efrisCount: number; whtCount: number; matchedCount: number; unmatchedCount: number; rows: ExternalTransactionMatchRow[]; truncated: boolean } {
+  const efris = externalRecords
+    .filter((record) => record.sourceType === 'efris_sales')
+    .flatMap((record) => record.transactionRows || []);
+  const wht = externalRecords
+    .filter((record) => record.sourceType === 'wht_sales')
+    .flatMap((record) => record.transactionRows || []);
+  const usedInvoices = new Set<string>();
+
+  const rows = wht.map((payment): ExternalTransactionMatchRow => {
+    const sameParty = efris.filter((invoice) =>
+      Boolean(payment.taxpayerTin && payment.counterpartyTin) &&
+      invoice.taxpayerTin === payment.taxpayerTin &&
+      invoice.counterpartyTin === payment.counterpartyTin
+    );
+    const paymentDate = parseExternalDmy(payment.transactionDate);
+    const withinDate = sameParty.filter((invoice) => {
+      const invoiceDate = parseExternalDmy(invoice.transactionDate);
+      return paymentDate !== null && invoiceDate !== null &&
+        Math.abs(paymentDate - invoiceDate) / 86400000 <= dateWindowDays;
+    });
+    const paymentAmount = payment.grossAmount ?? payment.amount;
+    const amountCandidates = withinDate.filter((invoice) => {
+      const amounts = [invoice.grossAmount, invoice.netAmount, invoice.amount]
+        .filter((value): value is number => value !== null);
+      return paymentAmount !== null && amounts.some((value) =>
+        Math.abs(value - paymentAmount) <= Math.max(absoluteTolerance, Math.abs(value) * amountTolerancePct / 100)
+      );
+    }).filter((invoice) => !usedInvoices.has(invoice.id));
+
+    const selected = amountCandidates.length === 1 ? amountCandidates[0] : null;
+    if (selected) usedInvoices.add(selected.id);
+    const amountDifference = selected && paymentAmount !== null
+      ? Number(((selected.grossAmount ?? selected.netAmount ?? selected.amount ?? 0) - paymentAmount).toFixed(2))
+      : null;
+    const status: ExternalTransactionMatchRow['status'] = selected
+      ? 'Possible match – amount, party and date'
+      : amountCandidates.length > 1
+      ? 'Possible – multiple invoices'
+      : withinDate.length > 0
+      ? 'Possible – partial payment / amount basis'
+      : sameParty.length > 0
+      ? 'Timing difference – review'
+      : 'Unmatched – no same-party EFRIS invoice';
+
+    return { id: payment.id, payment, invoice: selected, status, amountDifference };
+  });
+
+  return {
+    efrisCount: efris.length,
+    whtCount: wht.length,
+    matchedCount: rows.filter((row) => row.invoice !== null).length,
+    unmatchedCount: rows.filter((row) => row.status === 'Unmatched – no same-party EFRIS invoice').length,
+    rows,
+    truncated: externalRecords.some((record) => record.transactionRowsTruncated === true),
+  };
+}

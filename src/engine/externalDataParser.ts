@@ -75,6 +75,13 @@ export interface ColumnMappingConfig {
   taxCol: string;
   counterpartyCol: string;
   refCol: string;
+  taxpayerTinCol: string;
+  taxpayerNameCol: string;
+  counterpartyTinCol: string;
+  taxRateCol: string;
+  taxRemittedCol: string;
+  descriptionCol: string;
+  returnNumberCol: string;
   grossUpWhtSalesAt6Pct: boolean;
 }
 
@@ -114,7 +121,7 @@ function parseFlexibleDateToDmy(val: unknown): string | null {
   }
   const s = String(val).trim();
   // DD/MM/YYYY or DD-MM-YYYY
-  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
   if (m) {
     const p1 = Number(m[1]);
     const p2 = Number(m[2]);
@@ -222,7 +229,13 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
     return 'efris_sales';
   }
   if (/wht|withhold/i.test(combined)) {
-    if (/purchas|supplier|payee|expense|paid\s*to/i.test(combined) && !/sales|receipt|agent|withheld\s*by/i.test(combined)) {
+    const purchaseFile = /purchase|payables|supplier\s*payments/i.test(fileName);
+    const thirdPartySupplierExtract =
+      /supplier\s*identification\s*number/i.test(combined) &&
+      /taxpayer\s*identification\s*number/i.test(combined);
+    if (purchaseFile) return 'wht_purchases';
+    if (thirdPartySupplierExtract) return 'wht_sales';
+    if (/purchas|payee|expense|paid\s*to/i.test(combined) && !/sales|receipt|agent|withheld\s*by/i.test(combined)) {
       return 'wht_purchases';
     }
     return 'wht_sales';
@@ -239,6 +252,7 @@ function suggestMappingForHeaders(
 ): ColumnMappingConfig {
   const fyCol = findBestHeaderCol(headers, [
     /^financial\s*year$/i,
+    /^fiscal\s*year$/i,
     /\bfy\b/i,
     /year\s*of\s*income/i,
     /tax\s*period/i,
@@ -266,6 +280,7 @@ function suggestMappingForHeaders(
     /revenue/i,
     /government\s*payment/i,
     /gross\s*payment/i,
+    /amount\s*paid/i,
     /gross\s*amount/i,
     /sales/i,
     ...(sourceType === 'ifmis' || sourceType === 'efris_sales' || sourceType === 'wht_sales'
@@ -287,6 +302,7 @@ function suggestMappingForHeaders(
       : []),
   ]);
   const taxCol = findBestHeaderCol(headers, [
+    /tax\s*deducted/i,
     /wht\s*amount/i,
     /withholding\s*tax/i,
     /\bwht\b/i,
@@ -296,17 +312,49 @@ function suggestMappingForHeaders(
     /tax\s*amount/i,
     /\bvat\b/i,
   ]);
-  const counterpartyCol = findBestHeaderCol(headers, [
-    /ministry|mda|agency|entity/i,
-    /withholding\s*agent/i,
-    /supplier|vendor/i,
-    /customer|buyer|client/i,
-    /counterparty|party\s*name/i,
-    /description|particulars/i,
-  ]);
+  const counterpartyCol = sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i, /tax\s*payer\s*name/i, /withholding\s*agent/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/^supplier\s*name$/i, /supplier|vendor|payee/i])
+    : sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer|customer|client/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/legal\s*name/i, /seller|supplier|vendor/i])
+    : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
-    /fdn|invoice\s*no|voucher|receipt|reference|ref\s*no|tin/i,
+    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no/i,
   ]);
+  const taxpayerTinCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/supplier\s*identification\s*number/i, /^supplier\s*tin$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
+    : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
+  const taxpayerNameCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/^legal\s*name$/i, /seller\s*name/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer\s*name/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/^supplier\s*name$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i])
+    : findBestHeaderCol(headers, [/taxpayer\s*name|supplier\s*name|seller\s*name/i]);
+  const counterpartyTinCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
+    : sourceType === 'efris_purchases'
+    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
+    : sourceType === 'wht_sales'
+    ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
+    : sourceType === 'wht_purchases'
+    ? findBestHeaderCol(headers, [/supplier\s*identification\s*number/i, /^supplier\s*tin$/i])
+    : findBestHeaderCol(headers, [/counterparty\s*tin|buyer\s*tin|supplier\s*tin/i]);
+  const taxRateCol = findBestHeaderCol(headers, [/^tax\s*rate$/i, /wht\s*rate/i, /withholding\s*rate/i]);
+  const taxRemittedCol = findBestHeaderCol(headers, [/tax\s*remitted/i, /amount\s*remitted/i]);
+  const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
+  const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
 
   return {
     fyCol,
@@ -316,6 +364,13 @@ function suggestMappingForHeaders(
     taxCol,
     counterpartyCol,
     refCol,
+    taxpayerTinCol,
+    taxpayerNameCol,
+    counterpartyTinCol,
+    taxRateCol,
+    taxRemittedCol,
+    descriptionCol,
+    returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
   };
 }
@@ -593,10 +648,12 @@ export function buildExternalRecordsFromSheet(params: {
       count: number;
       periods: Set<string>;
       samples: ExternalDataSampleRow[];
+      transactions: import('../types/ura').ExternalTransactionRecord[];
+      transactionsTruncated: boolean;
     }
   >();
 
-  for (const row of sheet.rows) {
+  for (const [rowIndex, row] of sheet.rows.entries()) {
     const fy =
       overrideFinancialYear !== 'AUTO'
         ? overrideFinancialYear
@@ -633,6 +690,8 @@ export function buildExternalRecordsFromSheet(params: {
         count: 0,
         periods: new Set<string>(),
         samples: [],
+        transactions: [],
+        transactionsTruncated: false,
       };
       grouped.set(fy, grp);
     }
@@ -670,6 +729,51 @@ export function buildExternalRecordsFromSheet(params: {
         taxAmount: taxRaw,
       });
     }
+
+    if (grp.transactions.length < 5000) {
+      const sourceAmount = sourceType === 'wht_sales' || sourceType === 'ifmis'
+        ? computedSales
+        : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
+        ? purchRaw
+        : computedSales ?? purchRaw;
+      const isSalesSource = sourceType === 'efris_sales' || sourceType === 'wht_sales' || sourceType === 'ifmis';
+      const baseAmount = sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
+        ? purchRaw : computedSales;
+      const taxpayerTinCol = mapping.taxpayerTinCol;
+      const counterpartyTinCol = mapping.counterpartyTinCol;
+      const counterpartyName = mapping.counterpartyCol ? String(row[mapping.counterpartyCol] ?? '').trim() : '';
+      const rawDate = mapping.dateCol ? row[mapping.dateCol] : '';
+      const normalizedDate = parseFlexibleDateToDmy(rawDate);
+      const taxRate = mapping.taxRateCol ? toNumber(row[mapping.taxRateCol]) : null;
+      const remitted = mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
+      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases') ? taxRaw : null;
+      grp.transactions.push({
+        id: `exttxn_${fileName}_${rowIndex + 2}`,
+        sourceType,
+        financialYear: fy,
+        transactionDate: normalizedDate,
+        taxpayerTin: taxpayerTinCol ? String(row[taxpayerTinCol] ?? '').trim() : '',
+        taxpayerName: mapping.taxpayerNameCol ? String(row[mapping.taxpayerNameCol] ?? '').trim() : '',
+        counterpartyTin: counterpartyTinCol ? String(row[counterpartyTinCol] ?? '').trim() : '',
+        counterpartyName,
+        reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
+        returnNumber: mapping.returnNumberCol ? String(row[mapping.returnNumberCol] ?? '').trim() : '',
+        amount: sourceAmount,
+        netAmount: sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
+        grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
+          ? baseAmount
+          : baseAmount !== null && taxRaw !== null ? Number((baseAmount + taxRaw).toFixed(2)) : baseAmount,
+        taxAmount: taxRaw,
+        taxRate,
+        taxDeducted,
+        taxRemitted: remitted,
+        description: mapping.descriptionCol ? String(row[mapping.descriptionCol] ?? '').trim() : '',
+        sourceFile: fileName,
+        sourceRow: rowIndex + 2,
+      });
+    } else {
+      grp.transactionsTruncated = true;
+    }
   }
 
   const results: ExternalSummaryRecord[] = [];
@@ -701,6 +805,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
@@ -724,6 +830,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       results.push({
         id: `ext_${Date.now()}_ep_${Math.random().toString(36).slice(2, 6)}`,
@@ -739,6 +847,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
@@ -762,6 +872,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       results.push({
         id: `ext_${Date.now()}_wp_${Math.random().toString(36).slice(2, 6)}`,
@@ -777,6 +889,8 @@ export function buildExternalRecordsFromSheet(params: {
         periodCoverage,
         notes,
         sampleRows: g.samples,
+        transactionRows: g.transactions,
+        transactionRowsTruncated: g.transactionsTruncated,
       });
       continue;
     }
@@ -795,6 +909,8 @@ export function buildExternalRecordsFromSheet(params: {
       periodCoverage,
       notes,
       sampleRows: g.samples,
+      transactionRows: g.transactions,
+      transactionRowsTruncated: g.transactionsTruncated,
     });
   }
 

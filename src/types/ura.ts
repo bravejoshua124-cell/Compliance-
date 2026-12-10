@@ -368,6 +368,29 @@ export interface ExternalDataSampleRow {
   taxAmount?: number | null;
 }
 
+export interface ExternalTransactionRecord {
+  id: string;
+  sourceType: ExternalSourceType;
+  financialYear: string;
+  transactionDate: string | null;
+  taxpayerTin: string;
+  taxpayerName: string;
+  counterpartyTin: string;
+  counterpartyName: string;
+  reference: string;
+  returnNumber?: string;
+  amount: number | null;
+  netAmount: number | null;
+  grossAmount: number | null;
+  taxAmount: number | null;
+  taxRate: number | null;
+  taxDeducted: number | null;
+  taxRemitted: number | null;
+  description: string;
+  sourceFile: string;
+  sourceRow: number;
+}
+
 export interface ExternalSummaryRecord {
   id: string;
   sourceType: ExternalSourceType;
@@ -382,6 +405,8 @@ export interface ExternalSummaryRecord {
   periodCoverage: string;
   notes?: string;
   sampleRows?: ExternalDataSampleRow[];
+  transactionRows?: ExternalTransactionRecord[];
+  transactionRowsTruncated?: boolean;
 }
 
 export interface TaxpayerWorkspace {
