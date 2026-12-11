@@ -460,7 +460,11 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                  <details className="rounded-lg border border-slate-200 bg-white">
+                    <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-slate-800">Check or change how the file columns were identified</summary>
+                    <p className="px-3 pb-3 text-xs text-slate-600">The application has suggested a mapping. Open this section only if a total looks wrong or a column was not identified correctly.</p>
+                    <div className="border-t border-slate-200 p-3">
+                                    <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                     {inspected.sheets.length > 1 && (
                       <div>
                         <label className="block font-medium text-slate-700">Worksheet</label>
@@ -677,6 +681,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       />
                     </div>
                   </div>
+                    </div>
+                  </details>
 
                   {selectedSourceType === 'wht_sales' && !mapping.salesCol && mapping.taxCol && (
                     <label className="flex items-center gap-2 text-xs text-slate-800">
@@ -694,9 +700,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   )}
 
                   {/* Aggregated Preview */}
+                  {selectedSourceType !== 'vat_return' && selectedSourceType !== 'paye' && (
                   <div className="border border-slate-200 bg-white">
                     <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                      Aggregated Summary Preview by Financial Year
+                      File totals by financial year
                     </div>
                     {previewAggregated.length === 0 ? (
                       <div className="p-3 text-xs text-amber-700">
@@ -739,6 +746,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </table>
                     )}
                   </div>
+                  )}
 
                   {selectedSourceType === 'vat_return' && (
                     <div className="border border-slate-200 bg-white">
@@ -823,7 +831,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Save External Dataset
+                      Add this evidence
                     </button>
                   </div>
                 </div>
