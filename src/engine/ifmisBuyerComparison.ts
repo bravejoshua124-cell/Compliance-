@@ -69,20 +69,24 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
     efrisCount: number;
     ifmisHasRows: boolean;
     efrisHasRows: boolean;
+    ifmisMissingAmount: boolean;
+    efrisMissingAmount: boolean;
     currency: string;
     currencyNeedsConfirmation: boolean;
   };
   const aggregates = new Map<string, Aggregate>();
   const identities = new Map<string, ReturnType<typeof buyerIdentity>>();
-  const sourceYears = new Map<string, { ifmis: boolean; efris: boolean; ifmisIncomplete: boolean; efrisIncomplete: boolean }>();
+  const sourceYears = new Map<string, { ifmis: boolean; efris: boolean; ifmisIncomplete: boolean; efrisIncomplete: boolean; ifmisUploads: number; efrisUploads: number }>();
   let truncated = false;
 
   const sourceRecords = records.filter((record) => record.sourceType === 'ifmis' || record.sourceType === 'efris_sales');
   for (const record of sourceRecords) {
     const source = record.sourceType === 'ifmis' ? 'ifmis' : 'efris';
     const year = record.financialYear;
-    const yearState = sourceYears.get(year) ?? { ifmis: false, efris: false, ifmisIncomplete: false, efrisIncomplete: false };
+    const yearState = sourceYears.get(year) ?? { ifmis: false, efris: false, ifmisIncomplete: false, efrisIncomplete: false, ifmisUploads: 0, efrisUploads: 0 };
     yearState[source] = true;
+    if (source === 'ifmis') yearState.ifmisUploads += 1;
+    else yearState.efrisUploads += 1;
     if (record.transactionRowsTruncated) {
       truncated = true;
       yearState[source === 'ifmis' ? 'ifmisIncomplete' : 'efrisIncomplete'] = true;
@@ -90,20 +94,16 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
     sourceYears.set(year, yearState);
 
     for (const row of record.transactionRows ?? []) {
-      const buyerName = source === 'ifmis'
-        ? (row.ifmisBuyerName || row.counterpartyName)
-        : row.counterpartyName;
-      const buyerTin = source === 'ifmis'
-        ? (row.ifmisBuyerTin || row.counterpartyTin)
-        : row.counterpartyTin;
+      const buyerName = source === 'ifmis' ? (row.ifmisBuyerName || '') : row.counterpartyName;
+      const buyerTin = source === 'ifmis' ? (row.ifmisBuyerTin || '') : row.counterpartyTin;
       const identity = buyerIdentity(buyerName, buyerTin, row.id);
       const financialYear = row.financialYear || year;
       identities.set(identity.key, identity);
       const key = financialYear + '|' + identity.key;
       const current = aggregates.get(key) ?? {
         identity, financialYear, ifmisTotal: 0, efrisTotal: 0, ifmisCount: 0, efrisCount: 0,
-        ifmisHasRows: false, efrisHasRows: false, currency: 'UGX',
-        currencyNeedsConfirmation: false,
+        ifmisHasRows: false, efrisHasRows: false, ifmisMissingAmount: false, efrisMissingAmount: false,
+        currency: 'UGX', currencyNeedsConfirmation: false,
       };
       if (source === 'ifmis') {
         const currency = String(row.ifmisCurrency ?? '').trim().toUpperCase();
@@ -113,17 +113,17 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
           current.currencyNeedsConfirmation = true;
         }
         const amount = ifmisAmount(row);
+        current.ifmisCount += 1;
         if (amount !== null) {
           current.ifmisTotal += amount;
           current.ifmisHasRows = true;
-          current.ifmisCount += 1;
-        }
+        } else current.ifmisMissingAmount = true;
       } else {
+        current.efrisCount += 1;
         if (numeric(row.netAmount)) {
           current.efrisTotal += row.netAmount;
           current.efrisHasRows = true;
-          current.efrisCount += 1;
-        }
+        } else current.efrisMissingAmount = true;
       }
       aggregates.set(key, current);
     }
@@ -134,7 +134,8 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
       const key = financialYear + '|' + identity.key;
       if (!aggregates.has(key)) aggregates.set(key, {
         identity, financialYear, ifmisTotal: 0, efrisTotal: 0, ifmisCount: 0, efrisCount: 0,
-        ifmisHasRows: false, efrisHasRows: false, currency: 'UGX', currencyNeedsConfirmation: false,
+        ifmisHasRows: false, efrisHasRows: false, ifmisMissingAmount: false, efrisMissingAmount: false,
+        currency: 'UGX', currencyNeedsConfirmation: false,
       });
     }
   }
@@ -143,9 +144,9 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
     const availability = sourceYears.get(item.financialYear);
     const ifmisUploaded = availability?.ifmis ?? false;
     const efrisUploaded = availability?.efris ?? false;
-    const ifmisComplete = ifmisUploaded && !availability?.ifmisIncomplete;
-    const efrisComplete = efrisUploaded && !availability?.efrisIncomplete;
-    const ifmisAmount = ifmisComplete ? (item.ifmisHasRows ? item.ifmisTotal : 0) : null;
+    const ifmisComplete = ifmisUploaded && !availability?.ifmisIncomplete && availability.ifmisUploads === 1 && !item.ifmisMissingAmount;
+    const efrisComplete = efrisUploaded && !availability?.efrisIncomplete && availability.efrisUploads === 1 && !item.efrisMissingAmount;
+    const ifmisAmount = ifmisComplete && item.currency === 'UGX' ? (item.ifmisHasRows ? item.ifmisTotal : 0) : null;
     const efrisAmount = efrisComplete ? (item.efrisHasRows ? item.efrisTotal : 0) : null;
     const comparable = ifmisAmount !== null && efrisAmount !== null && item.currency === 'UGX';
     const difference = comparable ? (ifmisAmount as number) - (efrisAmount as number) : null;
@@ -172,11 +173,11 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
   const totalsByYear = financialYears.map((financialYear) => {
     const availability = sourceYears.get(financialYear)!;
     const yearRows = rows.filter((row) => row.financialYear === financialYear);
-    const ifmisComplete = availability.ifmis && !availability.ifmisIncomplete;
-    const efrisComplete = availability.efris && !availability.efrisIncomplete;
-    const ifmisPayments = ifmisComplete
+    const ifmisComplete = availability.ifmis && !availability.ifmisIncomplete && availability.ifmisUploads === 1;
+    const efrisComplete = availability.efris && !availability.efrisIncomplete && availability.efrisUploads === 1;
+    const ifmisPayments = ifmisComplete && yearRows.every((row) => row.ifmisPayments !== null)
       ? yearRows.reduce((sum, row) => sum + (row.ifmisPayments ?? 0), 0) : null;
-    const efrisSales = efrisComplete
+    const efrisSales = efrisComplete && yearRows.every((row) => row.efrisSales !== null)
       ? yearRows.reduce((sum, row) => sum + (row.efrisSales ?? 0), 0) : null;
     const comparableRows = yearRows.filter((row) => row.paymentsNotMatchedToEfris !== null);
     return {
@@ -193,7 +194,7 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
       efrisTransactionCount: yearRows.reduce((sum, row) => sum + row.efrisTransactionCount, 0),
       ifmisUploaded: availability.ifmis,
       efrisUploaded: availability.efris,
-      incomplete: availability.ifmisIncomplete || availability.efrisIncomplete || comparableRows.length !== yearRows.length,
+      incomplete: availability.ifmisIncomplete || availability.efrisIncomplete || availability.ifmisUploads !== 1 || availability.efrisUploads !== 1 || comparableRows.length !== yearRows.length,
     };
   });
 
