@@ -303,10 +303,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Upload External Declarations & Third-Party Schedules
+              Add evidence for examination
             </h3>
             <p className="text-xs text-slate-500">
-              Cross-verify Income Tax declarations against VAT, EFRIS, IFMIS, WHT, and PAYE records.
+              Compare the taxpayer’s declarations with independent records to identify differences that may need checking.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded border border-slate-200 bg-white p-0.5 text-xs">
@@ -319,7 +319,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Upload File (Excel / CSV / HTML)
+              Upload a file
             </button>
             <button
               type="button"
@@ -331,7 +331,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Manual Summary Entry
+              Enter totals manually
             </button>
           </div>
         </div>
@@ -339,53 +339,38 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         <div className="space-y-4 p-4">
           {/* Source Type Selector */}
           <div>
-            <div className="mb-2 text-xs font-medium text-slate-700">1. Select Data Source</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-              {SOURCE_ORDER.map((srcType) => {
-                const meta = EXTERNAL_SOURCE_CATALOG[srcType];
-                const active = selectedSourceType === srcType;
-                return (
-                  <button
-                    key={srcType}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSourceType(srcType);
-                      if (srcType === 'paye') setEntryTab('upload');
-                      if (activeSheet && mapping) {
-                        setMapping((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                grossUpWhtSalesAt6Pct:
-                                  srcType === 'wht_sales' && !prev.salesCol && Boolean(prev.taxCol),
-                              }
-                            : prev
-                        );
-                      }
-                    }}
-                    className={`border px-3 py-2 text-left text-xs transition-colors ${
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="font-semibold whitespace-nowrap truncate">{meta.shortLabel}</div>
-                    <div
-                      className={`mt-0.5 text-[10px] ${
-                        active ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {srcType === 'paye'
-                        ? 'Employment / PAYE'
-                        : meta.tracksSales && meta.tracksPurchases
-                        ? 'Sales & Purchases'
-                        : meta.tracksSales
-                        ? 'Sales Verification'
-                        : 'Purchases / Expenses'}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="mb-2 text-xs font-medium text-slate-700">Choose the type of evidence you want to add</div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <button type="button" onClick={() => setSelectedSourceType('vat_return')} className={`rounded-lg border p-4 text-left transition-colors ${selectedSourceType === 'vat_return' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                <div className="flex items-center justify-between"><span className="font-semibold text-sm text-slate-900">VAT returns</span>{selectedSourceType === 'vat_return' && <CheckCircle2 className="h-4 w-4 text-blue-700"/>}</div>
+                <p className="mt-1 text-xs text-slate-600">Declared sales, purchases and VAT by category.</p>
+                <span className="mt-3 inline-block text-xs font-medium text-blue-800">Upload VAT return →</span>
+              </button>
+              <div className={`rounded-lg border p-4 ${selectedSourceType === 'efris_sales' || selectedSourceType === 'efris_purchases' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white'}`}>
+                <div className="font-semibold text-sm text-slate-900">EFRIS invoices</div>
+                <p className="mt-1 text-xs text-slate-600">Invoices issued to customers or received from suppliers.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSelectedSourceType('efris_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Sales issued</button>
+                  <button type="button" onClick={() => setSelectedSourceType('efris_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Purchases received</button>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedSourceType('ifmis')} className={`rounded-lg border p-4 text-left transition-colors ${selectedSourceType === 'ifmis' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                <div className="flex items-center justify-between"><span className="font-semibold text-sm text-slate-900">IFMIS payments</span>{selectedSourceType === 'ifmis' && <CheckCircle2 className="h-4 w-4 text-blue-700"/>}</div>
+                <p className="mt-1 text-xs text-slate-600">Government payments made to the taxpayer.</p>
+                <span className="mt-3 inline-block text-xs font-medium text-blue-800">Upload payment schedule →</span>
+              </button>
+              <div className={`rounded-lg border p-4 ${selectedSourceType === 'wht_sales' || selectedSourceType === 'wht_purchases' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white'}`}>
+                <div className="font-semibold text-sm text-slate-900">Withholding tax (WHT)</div>
+                <p className="mt-1 text-xs text-slate-600">Payments where tax was withheld by a customer or from a supplier.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSelectedSourceType('wht_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Customer withheld</button>
+                  <button type="button" onClick={() => setSelectedSourceType('wht_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Supplier payments</button>
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-slate-50 px-3 py-2">
+              <p className="text-xs text-slate-600">Also available: PAYE payroll evidence.</p>
+              <button type="button" onClick={() => { setSelectedSourceType('paye'); setEntryTab('upload'); }} className={`text-xs font-medium underline ${selectedSourceType === 'paye' ? 'text-blue-800' : 'text-slate-700'}`}>PAYE payroll</button>
             </div>
             {selectedSourceType === 'paye' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
@@ -429,10 +414,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               >
                 <FileSpreadsheet className="h-7 w-7 text-slate-600" />
                 <div className="mt-2 text-xs font-semibold text-slate-900">
-                  Drop {activeMeta.label} (.xlsx, .xls, .csv, .html)
+                  Drop your {activeMeta.shortLabel} file here
                 </div>
                 <p className="mt-1 max-w-lg text-[11px] text-slate-500">
-                  Supports both monthly summary tables and line-by-line invoice/payment exports. Amounts are automatically aggregated by Financial Year.
+                  Excel, CSV and HTML files are supported. The application will try to identify the columns and reporting year.
                 </p>
                 <input
                   ref={fileInputRef}
@@ -450,7 +435,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   className="mt-3 inline-flex items-center gap-2 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  Select External File
+                  Choose file
                 </button>
               </div>
 
