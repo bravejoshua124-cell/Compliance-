@@ -156,7 +156,7 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
     await expect(page.getByText(/Income Tax declared sales/).first()).toBeVisible();
     await expect(page.getByText(/EFRIS sales invoices/).first()).toBeVisible();
-    await expect(page.getByText(/This is an examination indicator, not an assessment/)).toBeVisible();
+    await expect(page.getByText(/This is an examination indicator, not an assessment/).first()).toBeVisible();
   });
 
 });
