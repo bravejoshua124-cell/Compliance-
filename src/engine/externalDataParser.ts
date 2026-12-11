@@ -120,6 +120,7 @@ export interface ColumnMappingConfig {
   ifmisBuyerNameCol?: string;
   ifmisStationCol?: string;
   ifmisCurrencyCol?: string;
+  purchaseDocumentTypeCol?: string;
 }
 
 export interface InspectedExternalSheet {
@@ -420,6 +421,7 @@ function suggestMappingForHeaders(
   const payeGrossPayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/gross\s*emoluments/i, /gross\s*pay/i, /total\s*emoluments/i]) : '';
   const payeTaxablePayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/taxable\s*pay/i, /chargeable\s*pay/i]) : '';
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
+  const purchaseDocumentTypeCol = sourceType === 'efris_purchases' ? findBestHeaderCol(headers, [/document\s*type/i, /invoice\s*type/i, /transaction\s*type/i, /^type$/i, /fiscal\s*document\s*type/i]) : '';
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
   const ifmisInvoiceNumberCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^ifms\s*supplier\s*invoice\s*number$/i, /^ifms\s*invoice\s*number$/i, /ifms.*invoice.*number/i]) : '';
   const ifmisFdnCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^fdn$/i, /fiscal\s*document\s*number/i]) : '';
@@ -478,6 +480,7 @@ function suggestMappingForHeaders(
     ifmisBuyerNameCol,
     ifmisStationCol,
     ifmisCurrencyCol,
+    purchaseDocumentTypeCol,
   };
 }
 
@@ -811,6 +814,11 @@ export function buildExternalRecordsFromSheet(params: {
       hasSales: boolean;
       purchasesSum: number;
       hasPurchases: boolean;
+      purchaseInvoiceSum: number;
+      purchaseDiscountSum: number;
+      purchaseCreditNoteSum: number;
+      purchaseCreditMemoIncomeSum: number;
+      hasPurchaseAdjustments: boolean;
       taxSum: number;
       hasTax: boolean;
       count: number;
@@ -927,6 +935,11 @@ export function buildExternalRecordsFromSheet(params: {
         hasSales: false,
         purchasesSum: 0,
         hasPurchases: false,
+        purchaseInvoiceSum: 0,
+        purchaseDiscountSum: 0,
+        purchaseCreditNoteSum: 0,
+        purchaseCreditMemoIncomeSum: 0,
+        hasPurchaseAdjustments: false,
         taxSum: 0,
         hasTax: false,
         count: 0,
@@ -952,7 +965,29 @@ export function buildExternalRecordsFromSheet(params: {
     } else if (sourceType === 'vat_return' && isVatPeriodRow) {
       grp.vatSalesComplete = false;
     }
-    if (purchRaw !== null) {
+    let purchaseDocumentType = '';
+    if (sourceType === 'efris_purchases' && purchRaw !== null) {
+      purchaseDocumentType = String(mapping.purchaseDocumentTypeCol ? row[mapping.purchaseDocumentTypeCol] ?? '' : '').trim().toLowerCase();
+      const absAmount = Math.abs(purchRaw);
+      if (/credit\\s*memo|credit\\s*memorandum/.test(purchaseDocumentType)) {
+        grp.purchaseCreditMemoIncomeSum += absAmount;
+        grp.hasPurchaseAdjustments = true;
+      } else if (/discount/.test(purchaseDocumentType)) {
+        grp.purchaseDiscountSum += absAmount;
+        grp.purchasesSum -= absAmount;
+        grp.hasPurchases = true;
+        grp.hasPurchaseAdjustments = true;
+      } else if (/credit\\s*note/.test(purchaseDocumentType)) {
+        grp.purchaseCreditNoteSum += absAmount;
+        grp.purchasesSum -= absAmount;
+        grp.hasPurchases = true;
+        grp.hasPurchaseAdjustments = true;
+      } else {
+        grp.purchaseInvoiceSum += purchRaw;
+        grp.purchasesSum += purchRaw;
+        grp.hasPurchases = true;
+      }
+    } else if (purchRaw !== null) {
       grp.purchasesSum += purchRaw;
       grp.hasPurchases = true;
     }
@@ -1082,6 +1117,7 @@ export function buildExternalRecordsFromSheet(params: {
         taxDeducted,
         taxRemitted: remitted,
         description: mapping.descriptionCol ? String(row[mapping.descriptionCol] ?? '').trim() : '',
+        ...(sourceType === 'efris_purchases' ? { purchaseDocumentType: purchaseDocumentType || 'invoice' } : {}),
         sourceFile: fileName,
         sourceRow: rowIndex + 2,
         ...(sourceType === 'ifmis' ? {
@@ -1125,6 +1161,12 @@ export function buildExternalRecordsFromSheet(params: {
         entryMode: 'file_upload',
         salesAmount: null,
         purchasesAmount: Number(g.purchasesSum.toFixed(2)),
+        purchaseBreakdown: sourceType === 'efris_purchases' || g.hasPurchaseAdjustments ? {
+          invoicePurchases: Number(g.purchaseInvoiceSum.toFixed(2)),
+          discounts: Number(g.purchaseDiscountSum.toFixed(2)),
+          creditNotes: Number(g.purchaseCreditNoteSum.toFixed(2)),
+          creditMemoIncome: Number(g.purchaseCreditMemoIncomeSum.toFixed(2)),
+        } : undefined,
         taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
         recordCount: g.count,
         periodCoverage,
@@ -1167,6 +1209,12 @@ export function buildExternalRecordsFromSheet(params: {
         entryMode: 'file_upload',
         salesAmount: null,
         purchasesAmount: Number(g.purchasesSum.toFixed(2)),
+        purchaseBreakdown: {
+          invoicePurchases: Number(g.purchaseInvoiceSum.toFixed(2)),
+          discounts: Number(g.purchaseDiscountSum.toFixed(2)),
+          creditNotes: Number(g.purchaseCreditNoteSum.toFixed(2)),
+          creditMemoIncome: Number(g.purchaseCreditMemoIncomeSum.toFixed(2)),
+        },
         taxAmount: null,
         recordCount: g.count,
         periodCoverage,
@@ -1229,6 +1277,12 @@ export function buildExternalRecordsFromSheet(params: {
       entryMode: 'file_upload',
       salesAmount: g.hasSales && (sourceType !== 'vat_return' || g.vatSalesComplete) ? Number(g.salesSum.toFixed(2)) : null,
       purchasesAmount: g.hasPurchases ? Number(g.purchasesSum.toFixed(2)) : null,
+      purchaseBreakdown: sourceType === 'efris_purchases' ? {
+        invoicePurchases: Number(g.purchaseInvoiceSum.toFixed(2)),
+        discounts: Number(g.purchaseDiscountSum.toFixed(2)),
+        creditNotes: Number(g.purchaseCreditNoteSum.toFixed(2)),
+        creditMemoIncome: Number(g.purchaseCreditMemoIncomeSum.toFixed(2)),
+      } : undefined,
       taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
       recordCount: g.count,
       periodCoverage,
