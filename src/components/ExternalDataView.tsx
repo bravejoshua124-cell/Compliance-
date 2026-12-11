@@ -9,6 +9,7 @@ import {
   buildExternalRecordsFromSheet,
   downloadExternalTemplate,
   inspectExternalFile,
+  suggestExternalColumnMapping,
   type ColumnMappingConfig,
   type InspectedExternalFile,
 } from '../engine/externalDataParser';
@@ -68,16 +69,13 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         setStatusMsg({ type: 'err', text: 'No readable worksheet or CSV table was found in this file.' });
         return;
       }
-      if (result.suggestedSourceType !== 'efris_sales') {
-        setStatusMsg({
-          type: 'err',
-          text: 'This file was not identified as an EFRIS sales extract. Use the issued-sales report, not the purchases report or a WHT schedule.',
-        });
-        return;
-      }
-      setInspected(result);
+      const salesSheets = result.sheets.map((sheet) => ({
+        ...sheet,
+        suggestedMapping: suggestExternalColumnMapping(sheet.headers, 'efris_sales'),
+      }));
+      setInspected({ ...result, suggestedSourceType: 'efris_sales', sheets: salesSheets });
       setSelectedSheetIdx(0);
-      setMapping(result.sheets[0].suggestedMapping);
+      setMapping(salesSheets[0].suggestedMapping);
     } catch (error) {
       setStatusMsg({
         type: 'err',
