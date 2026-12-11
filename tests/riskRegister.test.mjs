@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTaxRiskRegister } from '../src/engine/riskRegisterEngine.ts';
-import { calculateExpenseToSalesRatio, hasMaterialExpenseRatioIncrease } from '../src/engine/riskAndValidationEngine.ts';
+import { calculateExpenseToSalesRatio, hasMaterialExpenseRatioIncrease, getCapitalAllowanceRegimeGuidance } from '../src/engine/riskAndValidationEngine.ts';
 import { areComparableFullYearPeriods } from '../src/engine/riskAndValidationEngine.ts';
 
 const risk = {
@@ -68,4 +68,10 @@ test('expense-to-sales risk ratio requires valid source amounts and a material w
   assert.equal(hasMaterialExpenseRatioIncrease(20, 25), true);
   assert.equal(hasMaterialExpenseRatioIncrease(20, 24.99), false);
   assert.equal(hasMaterialExpenseRatioIncrease(null, 30), false);
+});
+
+test('capital allowance guidance follows the return period statutory regime', () => {
+  assert.match(getCapitalAllowanceRegimeGuidance('01/07/2020'), /four-pool regime \(40%, 35%, 30% and 20%\)/);
+  assert.match(getCapitalAllowanceRegimeGuidance('01/07/2024'), /three-pool regime \(40%, 30% and 20%\)/);
+  assert.match(getCapitalAllowanceRegimeGuidance('unknown'), /period start is unavailable/);
 });
