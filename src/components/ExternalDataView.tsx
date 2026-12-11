@@ -177,7 +177,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       type: 'ok',
       text: 'Imported ' + previewRecords.reduce((sum, record) => sum + record.recordCount, 0) +
         ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : selectedSourceType === 'ifmis' ? 'IFMIS payment rows' : selectedSourceType === 'efris_purchases' ? 'EFRIS purchase invoices' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
-        (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null) ? ' One or more financial years are marked incomplete for officer review.' : ''),
+        (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null || record.purchasesAmount === null) ? ' One or more sales or purchase bases are incomplete for officer review.' : ''),
     });
     setInspected(null);
     setMapping(null);
@@ -235,7 +235,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <select value={selectedSourceType} onChange={(event) => { setSelectedSourceType(event.target.value as ExternalSourceType); setInspected(null); setMapping(null); setStatusMsg(null); }} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
               <option value="efris_sales">EFRIS issued-sales extract</option>
               <option value="efris_purchases">EFRIS incoming-purchases extract</option>
-              <option value="vat_return">VAT periodwise sales summary</option>
+              <option value="vat_return">VAT periodwise sales and purchases summary</option>
               <option value="ifmis">IFMIS supplier payment report</option>
             </select>
           </label>
