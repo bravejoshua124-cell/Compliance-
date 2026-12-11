@@ -65,7 +65,7 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: 'Annual sales comparison' })).toBeVisible();
     await expect(page.getByText('VAT declared sales')).toBeVisible();
     await expect(page.getByText('IT less VAT')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Upload supporting sales evidence' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Upload supporting evidence' })).toHaveCount(0);
   });
 
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
