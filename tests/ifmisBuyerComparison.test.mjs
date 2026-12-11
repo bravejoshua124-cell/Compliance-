@@ -85,3 +85,31 @@ test('marks a truncated source population as incomplete', () => {
   assert.equal(result.rows[0].paymentsNotMatchedToEfris, null);
   assert.equal(result.totalsByYear[0].incomplete, true);
 });
+
+test('grand total sums positive buyer residuals instead of netting EFRIS excesses', () => {
+  const result = buildIfmisBuyerYearComparison([
+    record('ifmis', '2025/26', [
+      ifmis('i1', 'BUYER A', 100),
+      ifmis('i2', 'BUYER B', 50),
+    ]),
+    record('efris_sales', '2025/26', [
+      efris('e1', 'BUYER A', 40),
+      efris('e2', 'BUYER B', 120),
+    ]),
+  ]);
+  assert.equal(result.totalsByYear[0].ifmisPayments, 150);
+  assert.equal(result.totalsByYear[0].efrisSales, 160);
+  assert.equal(result.totalsByYear[0].paymentsNotMatchedToEfris, 60);
+  assert.equal(result.totalsByYear[0].efrisExcessOverIfmis, 70);
+});
+
+test('does not silently sum duplicate uploads for the same source and year', () => {
+  const result = buildIfmisBuyerYearComparison([
+    record('ifmis', '2025/26', [ifmis('i1', 'BUYER A', 100)]),
+    { ...record('ifmis', '2025/26', [ifmis('i2', 'BUYER A', 100)]), id: 'ifmis-duplicate' },
+    record('efris_sales', '2025/26', [efris('e1', 'BUYER A', 90)]),
+  ]);
+  assert.equal(result.rows[0].ifmisPayments, null);
+  assert.equal(result.rows[0].paymentsNotMatchedToEfris, null);
+  assert.equal(result.totalsByYear[0].incomplete, true);
+});
