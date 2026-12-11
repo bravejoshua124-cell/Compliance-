@@ -765,6 +765,7 @@ export default function App() {
               riskReviews={activeWorkspace?.riskReviews || {}}
               reconChecks={reconChecks}
               openingClosingChecks={openingClosingChecks}
+              auditLog={auditLog}
             />
           )}
 
