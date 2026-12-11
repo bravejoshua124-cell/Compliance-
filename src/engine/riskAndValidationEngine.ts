@@ -65,6 +65,11 @@ export interface ExternalFyAggregate {
   whtSalesTax: number | null;
   whtPurchases: number | null;
   whtPurchasesTax: number | null;
+  payeGrossEmoluments: number | null;
+  payeTaxablePay: number | null;
+  payeTaxDeducted: number | null;
+  payeTaxRemitted: number | null;
+  payeEmployeeCount: number;
 }
 
 export function aggregateExternalByFy(
@@ -87,6 +92,11 @@ export function aggregateExternalByFy(
         whtSalesTax: null,
         whtPurchases: null,
         whtPurchasesTax: null,
+        payeGrossEmoluments: null,
+        payeTaxablePay: null,
+        payeTaxDeducted: null,
+        payeTaxRemitted: null,
+        payeEmployeeCount: 0,
       };
     }
     return map[fy];
@@ -116,6 +126,12 @@ export function aggregateExternalByFy(
     } else if (rec.sourceType === 'wht_purchases') {
       agg.whtPurchases = add(agg.whtPurchases, rec.purchasesAmount);
       agg.whtPurchasesTax = add(agg.whtPurchasesTax, rec.taxAmount);
+    } else if (rec.sourceType === 'paye') {
+      agg.payeGrossEmoluments = add(agg.payeGrossEmoluments, rec.payeSummary?.grossEmoluments ?? null);
+      agg.payeTaxablePay = add(agg.payeTaxablePay, rec.payeSummary?.taxablePay ?? null);
+      agg.payeTaxDeducted = add(agg.payeTaxDeducted, rec.payeSummary?.taxDeducted ?? rec.taxAmount);
+      agg.payeTaxRemitted = add(agg.payeTaxRemitted, rec.payeSummary?.taxRemitted ?? null);
+      agg.payeEmployeeCount += rec.payeSummary?.employeeCount ?? 0;
     }
   }
   return map;
@@ -123,7 +139,7 @@ export function aggregateExternalByFy(
 
 export interface ExternalVarianceRow {
   id: string;
-  domain: 'Sales Verification' | 'Purchases & Expenses Verification' | 'Tax Credits Verification';
+  domain: 'Sales Verification' | 'Purchases & Expenses Verification' | 'Tax Credits Verification' | 'Employment Tax Verification';
   sourceLabel: string;
   returnBaselineLabel: string;
   returnAmount: number | null;
@@ -165,7 +181,8 @@ export function buildExternalVarianceAnalysis(
     const adminExp = v('prftLossTotalAdminExp') ?? 0;
     const finExp = v('prftLossTotalFinclExp') ?? 0;
     const adminDepr = v('prftLossDepreciation') ?? 0;
-    const staffComp = v('prftLossTotalCompenstn') ?? 0;
+    const plStaffComp = v('prftLossTotalCompenstn');
+    const staffComp = plStaffComp ?? 0;
     const hasPl = ret.sectionAvailability.profitAndLoss;
 
     const plClaimedCashExpenses = hasPl
@@ -623,6 +640,79 @@ export function buildExternalVarianceAnalysis(
           : diff > 0
           ? `Income Tax Return WHT credits exceed imported third-party deductions by UGX ${formatUgx(absDiff)}; verify certificates, missing agents and reporting periods`
           : `Third-party WHT deductions exceed WHT credits in the Income Tax Return by UGX ${formatUgx(absDiff)}; verify credit recognition, tax periods and omitted schedules`,
+      });
+    }
+
+    // 9. PAYE payroll gross emoluments vs P&L staff costs.
+    // This is a review comparison only: accounting staff costs and PAYE gross pay
+    // can differ due to benefits, non-payroll costs and timing/classification.
+    const payeGross = agg?.payeGrossEmoluments ?? null;
+    if (payeGross === null || plStaffComp === null) {
+      expenseRows.push({
+        id: 'ext_paye',
+        domain: 'Employment Tax Verification',
+        sourceLabel: 'PAYE Gross Emoluments',
+        returnBaselineLabel: 'P&L Staff Costs',
+        returnAmount: plStaffComp,
+        externalAmount: payeGross,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: payeGross === null
+          ? 'No mapped PAYE gross-emoluments schedule is available'
+          : 'P&L staff-cost figure is unavailable',
+      });
+    } else {
+      const diff = Number((plStaffComp - payeGross).toFixed(2));
+      const absDiff = Math.abs(diff);
+      expenseRows.push({
+        id: 'ext_paye',
+        domain: 'Employment Tax Verification',
+        sourceLabel: 'PAYE Gross Emoluments',
+        returnBaselineLabel: 'P&L Staff Costs',
+        returnAmount: plStaffComp,
+        externalAmount: payeGross,
+        varianceAmount: diff,
+        variancePct: pct(diff, plStaffComp),
+        status: absDiff <= 1000 ? 'PASS' : 'REVIEW',
+        finding: absDiff <= 1000
+          ? 'P&L staff costs are consistent with PAYE gross emoluments on the mapped basis'
+          : `P&L staff costs differ from PAYE gross emoluments by UGX ${formatUgx(absDiff)}; reconcile benefits, non-payroll costs, classification and cut-off`,
+      });
+    }
+
+    // PAYE tax deducted vs tax remitted is an arithmetic control, not a statutory liability calculation.
+    const payeDeducted = agg?.payeTaxDeducted ?? null;
+    const payeRemitted = agg?.payeTaxRemitted ?? null;
+    if (payeDeducted === null || payeRemitted === null) {
+      expenseRows.push({
+        id: 'ext_paye_remittance',
+        domain: 'Employment Tax Verification',
+        sourceLabel: 'PAYE Tax Remitted',
+        returnBaselineLabel: 'PAYE Tax Deducted',
+        returnAmount: payeDeducted,
+        externalAmount: payeRemitted,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'PAYE tax deducted and remitted totals are both required for the remittance comparison',
+      });
+    } else {
+      const diff = Number((payeDeducted - payeRemitted).toFixed(2));
+      const absDiff = Math.abs(diff);
+      expenseRows.push({
+        id: 'ext_paye_remittance',
+        domain: 'Employment Tax Verification',
+        sourceLabel: 'PAYE Tax Remitted',
+        returnBaselineLabel: 'PAYE Tax Deducted',
+        returnAmount: payeDeducted,
+        externalAmount: payeRemitted,
+        varianceAmount: diff,
+        variancePct: pct(diff, payeDeducted),
+        status: absDiff <= 1 ? 'PASS' : 'REVIEW',
+        finding: absDiff <= 1
+          ? 'PAYE tax remitted agrees with PAYE tax deducted on the imported basis'
+          : `PAYE tax deducted exceeds tax remitted by UGX ${formatUgx(absDiff)}; verify payment references, periods and receipts`,
       });
     }
 
@@ -1823,6 +1913,8 @@ export function runReconciliationChecks(
         ext_efris_purch: 'P&L Purchases = EFRIS Purchases',
         ext_wht_purch: 'P&L Outgoings >= WHT Purchases',
         ext_wht_credit: 'Income Tax Return WHT schedule total = taxpayer-matched third-party WHT deducted',
+        ext_paye: 'P&L Staff Costs = PAYE Gross Emoluments (mapped basis)',
+        ext_paye_remittance: 'PAYE Tax Deducted = PAYE Tax Remitted',
       };
       const checkNameByKey: Record<string, string> = {
         ext_vat: 'Sales vs VAT Declarations',
@@ -1833,6 +1925,8 @@ export function runReconciliationChecks(
         ext_efris_purch: 'Purchases vs EFRIS Purchases',
         ext_wht_purch: 'Claimed Purchases/Expenses vs WHT Purchases',
         ext_wht_credit: 'WHT Credits vs Third-Party Deductions',
+        ext_paye: 'Staff Costs vs PAYE Gross Emoluments',
+        ext_paye_remittance: 'PAYE Deducted vs Remitted',
       };
       for (const item of [...extYear.salesRows, ...extYear.expenseRows]) {
         if (item.externalAmount === null) continue;
@@ -1911,6 +2005,7 @@ const RECON_ROW_ORDER: string[] = [
   'ext_efris_purch',
   'ext_wht_purch',
   'ext_paye',
+  'ext_paye_remittance',
   'blanks',
   'dup_fy',
 ];
@@ -2664,6 +2759,8 @@ export function runRiskAnalysis(
             suggestedVerification:
               item.domain === 'Sales Verification'
                 ? 'Verify exempt/zero-rated supplies, credit notes, and timing cut-offs'
+                : item.domain === 'Employment Tax Verification'
+                ? 'Reconcile payroll register, employee TINs, gross emoluments, PAYE deductions, payment references and remittance receipts; do not infer statutory PAYE liability from aggregate totals.'
                 : 'Verify supplier invoices, EFRIS receipts, and non-VATable expense claims',
           });
         }
