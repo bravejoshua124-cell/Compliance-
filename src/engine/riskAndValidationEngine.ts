@@ -373,6 +373,43 @@ export function buildExternalVarianceAnalysis(
       });
     }
 
+    // Direct EFRIS-to-VAT comparison. Differences are review items because tax bases,
+    // exemptions, credit notes and reporting timing may differ between the two sources.
+    if (vatSales === null || efrisSales === null) {
+      salesRows.push({
+        id: 'ext_efris_vat',
+        domain: 'Sales Verification',
+        sourceLabel: 'EFRIS Issued Sales',
+        returnBaselineLabel: 'VAT Return Sales',
+        returnAmount: vatSales,
+        externalAmount: efrisSales,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: 'Both VAT Return Sales and EFRIS Issued Sales are required for a direct comparison',
+      });
+    } else {
+      const diff = Number((vatSales - efrisSales).toFixed(2));
+      const vPct = pct(diff, vatSales);
+      const absDiff = Math.abs(diff);
+      salesRows.push({
+        id: 'ext_efris_vat',
+        domain: 'Sales Verification',
+        sourceLabel: 'EFRIS Issued Sales',
+        returnBaselineLabel: 'VAT Return Sales',
+        returnAmount: vatSales,
+        externalAmount: efrisSales,
+        varianceAmount: diff,
+        variancePct: vPct,
+        status: absDiff <= 1000 ? 'PASS' : 'REVIEW',
+        finding: absDiff <= 1000
+          ? 'EFRIS Issued Sales are consistent with VAT Return Sales on the mapped basis'
+          : diff < 0
+          ? `EFRIS Issued Sales exceed VAT Return Sales by UGX ${formatUgx(absDiff)}; reconcile timing, credit notes and VAT treatment`
+          : `VAT Return Sales exceed EFRIS Issued Sales by UGX ${formatUgx(absDiff)}; reconcile exemptions, zero-rated supplies and non-EFRIS items`,
+      });
+    }
+
     // Purchases & Claimed Expenses Verification
     const expenseRows: ExternalVarianceRow[] = [];
 
