@@ -381,6 +381,11 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 );
               })}
             </div>
+            {selectedSourceType === 'vat_return' && (
+              <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+                <strong>VAT mapping caution:</strong> confirm the original report headers before importing. Map sales, purchases and tax amounts to their correct separate columns; do not treat VAT/tax columns as turnover or combine standard-rated, zero-rated and exempt categories without confirming the intended comparison basis. The resulting comparison is only as reliable as the selected mapping.
+              </div>
+            )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
               <span>{activeMeta.description}</span>
               <button

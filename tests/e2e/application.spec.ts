@@ -64,6 +64,7 @@ test.describe('URA analysis application', () => {
     await expect(page.getByText(/Missing evidence is not treated as zero/)).toBeVisible();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await expect(page.getByRole('heading', { name: 'Upload External Declarations & Third-Party Schedules' })).toBeVisible();
+    await expect(page.getByText(/VAT mapping caution/)).toBeVisible();
   });
 
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
@@ -123,6 +124,7 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: '1. Examination overview' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '2. Findings and officer review' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '3. Reconciliation and validation exceptions' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '4. External declarations & third-party reconciliation' })).toBeVisible();
     await expect(page.getByText(/Examination basis and limitation:/)).toBeVisible();
     await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
     expect(await page.evaluate(() => (window as any).__printCalled)).toBe(true);

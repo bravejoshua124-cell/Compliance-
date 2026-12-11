@@ -148,3 +148,23 @@ test('WHT purchase CSV is classified as purchases and Amount Paid is not mapped 
   assert.equal(inspected.sheets[0].suggestedMapping.taxpayerTinCol, 'Taxpayer Identification Number');
   assert.equal(inspected.sheets[0].suggestedMapping.counterpartyTinCol, 'Supplier Identification Number');
 });
+
+
+test('direct EFRIS-to-VAT sales differences are review leads, not automatic failures', async () => {
+  const { buildExternalVarianceAnalysis } = await import('../src/engine/riskAndValidationEngine.ts');
+  const parsedReturn = {
+    id: 'return-1', metadata: { financialYear: '2024/25' },
+    fields: { prftLossCrdtTotSales: { value: 1000000, manualOverride: undefined } },
+    sectionAvailability: { profitAndLoss: true },
+  };
+  const records = [
+    { id: 'vat', sourceType: 'vat_return', financialYear: '2024/25', salesAmount: 950000, purchasesAmount: null, taxAmount: null },
+    { id: 'efris', sourceType: 'efris_sales', financialYear: '2024/25', salesAmount: 1000000, purchasesAmount: null, taxAmount: null },
+  ];
+  const result = buildExternalVarianceAnalysis([parsedReturn], records)[0];
+  const comparison = result.salesRows.find((row) => row.id === 'ext_efris_vat');
+  assert.ok(comparison);
+  assert.equal(comparison.varianceAmount, -50000);
+  assert.equal(comparison.status, 'REVIEW');
+  assert.match(comparison.finding, /reconcile timing, credit notes and VAT treatment/);
+});

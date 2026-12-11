@@ -9,6 +9,7 @@ import type {
   TaxpayerWorkspace,
 } from '../types/ura';
 import { formatUgx } from '../engine/comparativeEngine';
+import { buildExternalVarianceAnalysis } from '../engine/riskAndValidationEngine';
 
 interface ExaminationReportViewProps {
   workspace: TaxpayerWorkspace | null;
@@ -49,6 +50,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
   const manualCount = reconChecks.filter((check) => check.status === 'Requires manual review').length;
   const unresolvedContinuity = openingClosingChecks.filter((check) => check.status !== 'Passed').length;
   const generatedAt = new Date().toLocaleString();
+  const externalComparisons = buildExternalVarianceAnalysis(sortedReturns, workspace.externalRecords || []);
 
   return (
     <div className="space-y-5">
@@ -158,7 +160,39 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
         </section>
 
         <section>
-          <h2 className="text-sm font-bold">4. Opening and closing balance continuity</h2>
+          <h2 className="text-sm font-bold">4. External declarations & third-party reconciliation</h2>
+          <p className="mt-1 text-[10px] text-slate-600">Comparisons use the amounts and periods mapped during import. Variances are preliminary review leads; reconcile reporting periods, VAT treatment, credit notes, payment timing and tax bases before drawing conclusions.</p>
+          {externalComparisons.length === 0 ? <p className="mt-2 text-xs text-slate-500">No return periods are available for external comparison.</p> : (
+            <div className="mt-2 space-y-3">
+              {externalComparisons.map((year) => (
+                <div key={year.returnId} className="break-inside-avoid">
+                  <h3 className="mb-1 text-[11px] font-bold">FY {year.financialYear}</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-[9px]">
+                      <thead><tr className="border-b border-slate-400 bg-slate-100"><th className="p-1.5">Area</th><th className="p-1.5">External source</th><th className="p-1.5">Comparison baseline</th><th className="p-1.5">Baseline amount</th><th className="p-1.5">Source amount</th><th className="p-1.5">Variance</th><th className="p-1.5">Status / examination note</th></tr></thead>
+                      <tbody>
+                        {[...year.salesRows, ...year.expenseRows].map((row) => (
+                          <tr key={row.id} className="border-b border-slate-200 align-top">
+                            <td className="p-1.5">{row.domain}</td>
+                            <td className="p-1.5 font-semibold">{row.sourceLabel}</td>
+                            <td className="p-1.5">{row.returnBaselineLabel}</td>
+                            <td className="p-1.5">{money(row.returnAmount)}</td>
+                            <td className="p-1.5">{money(row.externalAmount)}</td>
+                            <td className="p-1.5">{money(row.varianceAmount)}{row.variancePct !== null ? ` · ${row.variancePct}%` : ''}</td>
+                            <td className="p-1.5"><strong>{row.status}</strong><div className="mt-0.5 text-slate-600">{row.finding}</div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="text-sm font-bold">5. Opening and closing balance continuity</h2>
           {openingClosingChecks.length === 0 ? <p className="mt-2 text-xs text-slate-500">No opening/closing continuity checks are available.</p> : (
             <div className="mt-2 overflow-x-auto">
               <table className="w-full border-collapse text-left text-[10px]">
@@ -179,7 +213,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
         </section>
 
         <section>
-          <h2 className="text-sm font-bold">5. Returns and third-party evidence register</h2>
+          <h2 className="text-sm font-bold">6. Returns and third-party evidence register</h2>
           <div className="mt-2 space-y-2">
             {sortedReturns.map((ret) => (
               <div key={ret.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-200 py-2 text-[11px]">
