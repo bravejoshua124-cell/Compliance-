@@ -421,6 +421,8 @@ function suggestMappingForHeaders(
     vatImportPurchasesCol: isVat ? findBestHeaderCol(headers, [/import.*purchases/i, /purchases.*import/i]) : '',
     vatInputTaxCol: isVat ? findBestHeaderCol(headers, [/input[\s_-]*vat/i, /vat[\s_-]*on[\s_-]*purchases/i]) : '',
     vatImportedServicesCol: isVat ? findBestHeaderCol(headers, [/imported[\s_-]*services/i]) : '',
+    payeGrossPayCol,
+    payeTaxablePayCol,
   };
 }
 
@@ -704,6 +706,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactions: import('../types/ura').ExternalTransactionRecord[];
       transactionsTruncated: boolean;
       vatBreakdown: import('../types/ura').VatReturnBreakdown;
+      payeSummary: import('../types/ura').PayeSummaryBreakdown;
     }
   >();
 
@@ -747,6 +750,10 @@ export function buildExternalRecordsFromSheet(params: {
       importedServices: mapping.vatImportedServicesCol ? toNumber(row[mapping.vatImportedServicesCol]) : null,
     };
     const hasVatValues = Object.values(vatColumns).some((value) => value !== null);
+    const payeGross = sourceType === 'paye' && mapping.payeGrossPayCol ? toNumber(row[mapping.payeGrossPayCol]) : null;
+    const payeTaxable = sourceType === 'paye' && mapping.payeTaxablePayCol ? toNumber(row[mapping.payeTaxablePayCol]) : null;
+    const payeRemitted = sourceType === 'paye' && mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
+    const hasPayeValues = sourceType === 'paye' && [payeGross, payeTaxable, taxRaw, payeRemitted].some((value) => value !== null);
 
     const computedSales =
       salesRaw !== null
@@ -756,7 +763,7 @@ export function buildExternalRecordsFromSheet(params: {
         : null;
 
     // Skip rows with no monetary data at all
-    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues) continue;
+    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues && !hasPayeValues) continue;
 
     let grp = grouped.get(fy);
     if (!grp) {
@@ -799,6 +806,15 @@ export function buildExternalRecordsFromSheet(params: {
         grp.vatBreakdown[key] = Number(((grp.vatBreakdown[key] ?? 0) + value).toFixed(2));
       }
     }
+    if (sourceType === 'paye') {
+      if (payeGross !== null) grp.payeSummary.grossEmoluments = Number(((grp.payeSummary.grossEmoluments ?? 0) + payeGross).toFixed(2));
+      if (payeTaxable !== null) grp.payeSummary.taxablePay = Number(((grp.payeSummary.taxablePay ?? 0) + payeTaxable).toFixed(2));
+      if (taxRaw !== null) grp.payeSummary.taxDeducted = Number(((grp.payeSummary.taxDeducted ?? 0) + taxRaw).toFixed(2));
+      if (payeRemitted !== null) grp.payeSummary.taxRemitted = Number(((grp.payeSummary.taxRemitted ?? 0) + payeRemitted).toFixed(2));
+      const employeeTin = mapping.counterpartyTinCol ? String(row[mapping.counterpartyTinCol] ?? '').trim() : '';
+      const employeeName = mapping.counterpartyCol ? String(row[mapping.counterpartyCol] ?? '').trim() : '';
+      if (employeeTin || employeeName || payeGross !== null || payeTaxable !== null) grp.payeSummary.employeeCount += 1;
+    }
     grp.count += 1;
 
     const pLabel = String(
@@ -822,13 +838,17 @@ export function buildExternalRecordsFromSheet(params: {
     }
 
     if (sourceType !== 'vat_return' && grp.transactions.length < 5000) {
-      const sourceAmount = sourceType === 'wht_sales' || sourceType === 'ifmis'
+      const sourceAmount = sourceType === 'paye'
+        ? payeGross
+        : sourceType === 'wht_sales' || sourceType === 'ifmis'
         ? computedSales
         : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
         ? purchRaw
         : computedSales ?? purchRaw;
       const isSalesSource = sourceType === 'efris_sales' || sourceType === 'wht_sales' || sourceType === 'ifmis';
-      const baseAmount = sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
+      const baseAmount = sourceType === 'paye'
+        ? payeGross
+        : sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
         ? purchRaw : computedSales;
       const taxpayerTinCol = mapping.taxpayerTinCol;
       const counterpartyTinCol = mapping.counterpartyTinCol;
@@ -837,7 +857,7 @@ export function buildExternalRecordsFromSheet(params: {
       const normalizedDate = parseFlexibleDateToDmy(rawDate);
       const taxRate = mapping.taxRateCol ? toNumber(row[mapping.taxRateCol]) : null;
       const remitted = mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
-      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases') ? taxRaw : null;
+      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'paye') ? taxRaw : null;
       grp.transactions.push({
         id: `exttxn_${fileName}_${rowIndex + 2}`,
         sourceType,
@@ -850,8 +870,8 @@ export function buildExternalRecordsFromSheet(params: {
         reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
         returnNumber: mapping.returnNumberCol ? String(row[mapping.returnNumberCol] ?? '').trim() : '',
         amount: sourceAmount,
-        netAmount: sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
-        grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
+        netAmount: sourceType === 'paye' ? payeTaxable : sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
+        grossAmount: (sourceType === 'paye' || sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
           ? baseAmount
           : baseAmount !== null && taxRaw !== null ? Number((baseAmount + taxRaw).toFixed(2)) : baseAmount,
         taxAmount: taxRaw,
@@ -1003,6 +1023,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactionRows: g.transactions,
       transactionRowsTruncated: g.transactionsTruncated,
       vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
+      payeSummary: sourceType === 'paye' ? g.payeSummary : undefined,
     });
   }
 
