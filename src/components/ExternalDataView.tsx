@@ -858,15 +858,15 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {(transactionReconciliation.efrisCount > 0 || transactionReconciliation.whtCount > 0) && (
         <section className="border border-slate-200 bg-white">
           <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS sales vs WHT payments</h3>
-            <p className="mt-1 text-xs text-slate-600">Uses supplier/customer TINs, transaction dates and amount proximity. WHT return numbers are retained for traceability and are not treated as EFRIS invoice references.</p>
+            <h3 className="text-sm font-semibold text-slate-900">Check customer payments against EFRIS sales invoices</h3>
+            <p className="mt-1 text-xs text-slate-600">The application looks for an EFRIS invoice from the same customer near the payment date and for a similar amount. A suggested match still needs officer confirmation.</p>
           </div>
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
             {[
-              ['EFRIS invoices', transactionReconciliation.efrisCount],
-              ['WHT payments', transactionReconciliation.whtCount],
-              ['Potential matches', transactionReconciliation.matchedCount],
-              ['Unmatched WHT', transactionReconciliation.unmatchedCount],
+              ['EFRIS sales invoices', transactionReconciliation.efrisCount],
+              ['Customer payments with WHT', transactionReconciliation.whtCount],
+              ['Possible invoice matches', transactionReconciliation.matchedCount],
+              ['Payments needing checking', transactionReconciliation.unmatchedCount],
             ].map(([label, value]) => (
               <div key={label} className="bg-slate-50 p-3">
                 <div className="text-[11px] text-slate-500">{label}</div>
@@ -878,7 +878,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <p className="mx-4 mb-3 border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">At least one imported dataset exceeded the 5,000 transaction-per-financial-year review limit. Some rows are retained only in the annual totals and are excluded from matching. Re-import by period or split the file to review all transactions.</p>
           )}
           {transactionReconciliation.rows.length > 0 ? (
-            <div className="overflow-x-auto">
+            <details className="border-t border-slate-200">
+              <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-700">View invoice-by-invoice matching details</summary>
+              <div className="overflow-x-auto">
+
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
                   {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Rate', 'Expected WHT (UGX)', 'WHT arithmetic check', 'Tax remitted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
@@ -903,7 +906,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxRemitted !== null ? formatUgx(row.payment.taxRemitted) : '—'}</td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
-                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2">{row.status.startsWith('Possible match') ? 'Likely match — confirm' : row.status.startsWith('Possible – partial') ? 'Possible partial payment' : row.status.startsWith('Possible – multiple') ? 'May cover several invoices' : row.status.startsWith('Timing difference') ? 'Timing difference — check' : 'No invoice match found'}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
                     );
@@ -911,8 +914,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 </tbody>
               </table>
             </div>
+              </details>
           ) : (
-            <p className="px-4 pb-4 text-xs text-slate-500">Import line-level EFRIS sales and WHT third-party schedules to view invoice/payment matches.</p>
+            <p className="px-4 pb-4 text-xs text-slate-500">Add line-by-line EFRIS sales invoices and customer WHT payment schedules to see whether payments relate to issued invoices.</p>
           )}
         </section>
       )}
@@ -920,15 +924,15 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {(transactionReconciliation.efrisPurchaseCount > 0 || transactionReconciliation.whtPurchaseCount > 0) && (
         <section className="border border-slate-200 bg-white">
           <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS purchases vs WHT supplier payments</h3>
-            <p className="mt-1 text-xs text-slate-600">Checks whether supplier payments reported by the taxpayer or withholding agents can be associated with incoming EFRIS invoices. A match does not establish deductibility or entitlement to input VAT.</p>
+            <h3 className="text-sm font-semibold text-slate-900">Check supplier payments against EFRIS purchase invoices</h3>
+            <p className="mt-1 text-xs text-slate-600">The application looks for an incoming EFRIS invoice from the same supplier near the payment date. A match does not by itself prove that an expense is deductible or that input VAT can be claimed.</p>
           </div>
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
             {[
               ['EFRIS purchase invoices', transactionReconciliation.efrisPurchaseCount],
-              ['WHT supplier payments', transactionReconciliation.whtPurchaseCount],
-              ['Potential matches', transactionReconciliation.purchaseMatchedCount],
-              ['Unmatched payments', transactionReconciliation.purchaseUnmatchedCount],
+              ['Supplier payments with WHT', transactionReconciliation.whtPurchaseCount],
+              ['Possible invoice matches', transactionReconciliation.purchaseMatchedCount],
+              ['Payments needing checking', transactionReconciliation.purchaseUnmatchedCount],
             ].map(([label, value]) => (
               <div key={label} className="bg-slate-50 p-3">
                 <div className="text-[11px] text-slate-500">{label}</div>
@@ -937,7 +941,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             ))}
           </div>
           {transactionReconciliation.purchaseRows.length > 0 ? (
-            <div className="overflow-x-auto">
+            <details className="border-t border-slate-200">
+              <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-700">View supplier invoice matching details</summary>
+              <div className="overflow-x-auto">
+
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
                   {['Payment date', 'Supplier / payee', 'Supplier TIN', 'Taxpayer / payer', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Expected WHT (UGX)', 'WHT arithmetic check', 'EFRIS date / FDN', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
@@ -969,8 +976,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 </tbody>
               </table>
             </div>
+              </details>
           ) : (
-            <p className="px-4 pb-4 text-xs text-slate-500">Import EFRIS purchases and WHT purchases/payments to view supplier-level matching.</p>
+            <p className="px-4 pb-4 text-xs text-slate-500">Add incoming EFRIS invoices and supplier WHT payment schedules to compare supplier invoices with payments.</p>
           )}
         </section>
       )}
