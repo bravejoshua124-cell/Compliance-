@@ -415,7 +415,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           </div>
           <div className="px-4 pb-3 text-xs text-slate-500">This reconciliation is an examination lead, not an assessment. Confirm accounting treatment, reporting periods, credit notes, non-VATable income and timing differences.</div>
         </section>
-      )}}
+       )}
 
 
     </div>
