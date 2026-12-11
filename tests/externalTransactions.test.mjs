@@ -390,10 +390,10 @@ test('PAYE comparisons flag staff-cost and remittance differences for officer re
 
 test('EFRIS sales import selects Net Amount plus LED Payable and filters strictly by the active taxpayer TIN', async () => {
   const csv = [
-    'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx',
-    '2024-25,05/11/2024,1000358204,BLOCK TECHNICAL SERVICES LTD,1000211109,UNHCR,FDN-001,982854540,0,982854540,176913817.20',
-    '2024-25,22/12/2024,1000999999,OTHER SUPPLIER,1000028732,MINISTRY OF WORKS,FDN-002,1158443693,0,1158443693,208519864.80',
-    '2024-25,28/12/2024,,UNKNOWN SELLER,1000028732,MINISTRY OF WORKS,FDN-003,5000000,0,5000000,900000',
+    'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx,VAT Amount,Vat Charged',
+    '2024-25,05/11/2024,1000358204,BLOCK TECHNICAL SERVICES LTD,1000211109,UNHCR,FDN-001,982854540,0,982854540,176913817.20,176913817.20,176913817.20',
+    '2024-25,22/12/2024,1000999999,OTHER SUPPLIER,1000028732,MINISTRY OF WORKS,FDN-002,1158443693,0,1158443693,208519864.80,208519864.80,208519864.80',
+    '2024-25,28/12/2024,,UNKNOWN SELLER,1000028732,MINISTRY OF WORKS,FDN-003,5000000,0,5000000,900000,900000,900000',
   ].join('\n');
   const file = new File([csv], 'efris-sales-extract.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
