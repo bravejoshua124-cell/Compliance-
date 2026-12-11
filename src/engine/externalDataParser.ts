@@ -392,7 +392,7 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/supplier\s*identification\s*number/i, /^supplier\s*tin$/i])
     : sourceType === 'wht_purchases'
     ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
-    : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
+    : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*(?:tin|identification\s*number)|seller\s*tin/i]);
   const taxpayerNameCol = sourceType === 'paye'
     ? findBestHeaderCol(headers, [/employer\s*name/i, /employer\s*legal\s*name/i])
     : sourceType === 'efris_sales'
@@ -423,7 +423,7 @@ function suggestMappingForHeaders(
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
   const ifmisInvoiceNumberCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^ifms\s*supplier\s*invoice\s*number$/i, /^ifms\s*invoice\s*number$/i, /ifms.*invoice.*number/i]) : '';
   const ifmisFdnCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^fdn$/i, /fiscal\s*document\s*number/i]) : '';
-  const ifmisFdnAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^fdn\s*amount$/i]) : '';
+  const ifmisFdnAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/fdn\s*amount/i]) : '';
   const ifmisEftAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^eft\s*amount$/i]) : '';
   const ifmisPaidAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^invoice\s*amount\s*paid$/i]) : '';
   const ifmisBuyerTinCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^buyer\s*\/\s*vote\s*tin$/i]) : '';
