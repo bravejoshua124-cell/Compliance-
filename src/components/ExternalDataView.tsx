@@ -52,6 +52,27 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     [sortedReturns, efrisRecords]
   );
   const activeSheet = inspected?.sheets[selectedSheetIdx] ?? null;
+  const comparisonYears = useMemo(() => Array.from(new Set([
+    ...sortedReturns.map((ret) => ret.metadata.financialYear),
+    ...externalRecords.filter((record) => record.sourceType === 'vat_return' || record.sourceType === 'efris_sales').map((record) => record.financialYear),
+  ])).sort((a, b) => Number(a.slice(0, 4)) - Number(b.slice(0, 4))), [sortedReturns, externalRecords]);
+  const getItSales = (financialYear: string): number | null => {
+    const ret = sortedReturns.find((item) => item.metadata.financialYear === financialYear);
+    const value = ret?.fields?.prftLossCrdtTotSales?.value;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  const getEvidenceAmount = (sourceType: 'vat_return' | 'efris_sales', financialYear: string) => {
+    const records = externalRecords.filter((record) => record.sourceType === sourceType && record.financialYear === financialYear);
+    return { amount: records.length === 1 ? records[0].salesAmount : null, duplicate: records.length > 1, missing: records.length === 0 };
+  };
+  const comparisonCell = (amount: number | null, duplicate = false) => {
+    if (duplicate) return <span className="font-semibold text-amber-800">Multiple uploads</span>;
+    return amount === null ? <span className="text-slate-400">Not uploaded / unavailable</span> : <span className="tabular-nums">{formatUgx(amount)}</span>;
+  };
+  const varianceCell = (left: number | null, right: number | null) =>
+    left === null || right === null ? <span className="text-slate-400">—</span> :
+      <span className={'tabular-nums font-medium ' + (left - right < 0 ? 'text-rose-700' : 'text-slate-800')}>{formatSignedUgx(left - right)}</span>;
+
   const previewRecords = useMemo(() => {
     if (!inspected || !activeSheet || !mapping || !workspace) return [];
     return buildExternalRecordsFromSheet({
@@ -344,8 +365,69 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             ))}
           </div>
               {mode === 'analysis' && (
-</section>
-      )}
+        <section className="rounded-lg border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-4 py-3">
+            <h3 className="text-sm font-semibold text-slate-900">IT, VAT and EFRIS sales reconciliation</h3>
+            <p className="mt-1 text-xs text-slate-600">Financial years are shown as columns. Differences are examination indicators and require verification before any assessment action.</p>
+          </div>
+          {comparisonYears.length === 0 ? (
+            <div className="p-5 text-sm text-slate-600">No financial years are available for comparison.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse text-xs">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="sticky left-0 min-w-48 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-700">Comparison measure</th>
+                    {comparisonYears.map((fy) => <th key={fy} className="min-w-40 border-b border-slate-200 px-3 py-3 text-right font-semibold text-slate-800">FY {fy}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">Income Tax declared sales</th>
+                    {comparisonYears.map((fy) => <td key={fy} className="px-3 py-3 text-right">{comparisonCell(getItSales(fy))}</td>)}
+                  </tr>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">VAT declared sales</th>
+                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('vat_return', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate)}</td>; })}
+                  </tr>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">EFRIS issued sales</th>
+                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('efris_sales', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate)}</td>; })}
+                  </tr>
+                  <tr className="border-b border-slate-100 bg-slate-50/70">
+                    <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">IT less VAT</th>
+                    {comparisonYears.map((fy) => <td key={fy} className="px-3 py-3 text-right">{varianceCell(getItSales(fy), getEvidenceAmount('vat_return', fy).amount)}</td>)}
+                  </tr>
+                  <tr className="border-b border-slate-100 bg-slate-50/70">
+                    <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">VAT less EFRIS</th>
+                    {comparisonYears.map((fy) => <td key={fy} className="px-3 py-3 text-right">{varianceCell(getEvidenceAmount('vat_return', fy).amount, getEvidenceAmount('efris_sales', fy).amount)}</td>)}
+                  </tr>
+                  <tr className="border-b border-slate-100 bg-slate-50/70">
+                    <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">IT less EFRIS</th>
+                    {comparisonYears.map((fy) => <td key={fy} className="px-3 py-3 text-right">{varianceCell(getItSales(fy), getEvidenceAmount('efris_sales', fy).amount)}</td>)}
+                  </tr>
+                  <tr>
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">Evidence status</th>
+                    {comparisonYears.map((fy) => {
+                      const it = getItSales(fy);
+                      const vat = getEvidenceAmount('vat_return', fy);
+                      const efris = getEvidenceAmount('efris_sales', fy);
+                      const duplicate = vat.duplicate || efris.duplicate;
+                      const complete = it !== null && vat.amount !== null && efris.amount !== null;
+                      const hasDifference = complete && (it !== vat.amount || vat.amount !== efris.amount || it !== efris.amount);
+                      return <td key={fy} className="px-3 py-3 text-right"><span className={duplicate ? 'font-semibold text-amber-800' : !complete ? 'text-amber-800' : hasDifference ? 'font-semibold text-blue-800' : 'font-semibold text-emerald-800'}>{duplicate ? 'Duplicate source' : !complete ? 'Evidence incomplete' : hasDifference ? 'Differences to review' : 'Amounts agree'}</span></td>;
+                    })}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
+            <strong>VAT sales basis:</strong> zero-rated local and export sales, exempt local sales, standard-rated VAT-charged sales and standard-rated deemed sales. Capital goods disposals and imported services are excluded from operating sales. Missing evidence is not treated as zero. Multiple uploads for the same source and year are flagged rather than added together.
+          </div>
+          <div className="px-4 pb-3 text-xs text-slate-500">This reconciliation is an examination lead, not an assessment. Confirm accounting treatment, reporting periods, credit notes, non-VATable income and timing differences.</div>
+        </section>
+      )}}
 
       <section className="space-y-3">
         <div>
