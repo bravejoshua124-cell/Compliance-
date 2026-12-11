@@ -605,7 +605,10 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setActiveView('upload')}
+              onClick={() => {
+                setActiveView('upload');
+                setMobileMenuOpen(false);
+              }}
               className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <Upload className="h-3.5 w-3.5" />
