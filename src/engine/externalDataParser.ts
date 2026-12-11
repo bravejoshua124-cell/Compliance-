@@ -351,7 +351,7 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/legal\s*name/i, /seller|supplier|vendor/i])
     : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
-    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no/i,
+    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no|employee\s*(number|id)/i,
   ]);
   const taxpayerTinCol = sourceType === 'paye'
     ? findBestHeaderCol(headers, [/employer\s*tin/i, /employer\s*identification\s*number/i, /taxpayer\s*tin/i])
