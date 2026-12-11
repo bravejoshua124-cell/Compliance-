@@ -141,6 +141,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the Seller TIN column before importing. The application must confirm that the invoices belong to this taxpayer.' });
       return;
     }
+    if (selectedSourceType === 'ifmis' && !mapping.taxpayerTinCol) {
+      setStatusMsg({ type: 'err', text: 'Map the supplier / taxpayer TIN column before importing IFMIS payments. The supplier TIN is the unique identifier for the IFMIS–EFRIS comparison.' });
+      return;
+    }
+    if (selectedSourceType === 'ifmis' && (!mapping.ifmisFdnCol || !mapping.ifmisFdnAmountCol)) {
+      setStatusMsg({ type: 'err', text: 'Map both the FDN and FDN Amount columns before importing. The VAT-exclusive IFMIS base is derived from the FDN amount and the VAT on its matched EFRIS invoice.' });
+      return;
+    }
     if (selectedSourceType === 'vat_return' && !activeSheet?.reportTaxpayerTin) {
       setStatusMsg({ type: 'err', text: 'The VAT report does not expose a taxpayer TIN in its report header. Do not import it until the taxpayer identity can be verified.' });
       return;
