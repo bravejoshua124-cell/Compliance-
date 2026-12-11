@@ -161,6 +161,7 @@ test.describe('URA analysis application', () => {
 
   test('opens the EFRIS-led purchases reconciliation workspace', async ({ page }) => {
     await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \\(Ductus Pharmaceuticals\\)/ }).click();
     await page.getByRole('button', { name: 'Data & Evidence', exact: true }).click();
     await page.getByRole('button', { name: 'Purchases Reconciliation' }).click();
     await expect(page.getByRole('heading', { name: 'Purchases reconciliation' })).toBeVisible();
