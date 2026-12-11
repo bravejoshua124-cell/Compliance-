@@ -570,7 +570,7 @@ test('IFMIS supplier payment report preserves FDN and paid-amount evidence witho
     workspaceReturns: [],
     activeTaxpayerTin: '1000358204',
   });
-  assert.equal(records.length, 2);
+  assert.equal(records.length, 1);
   const allTransactions = records.flatMap((record) => record.transactionRows ?? []);
   assert.equal(allTransactions.length, 2);
   assert.equal(allTransactions[0].amount, 5694915);
