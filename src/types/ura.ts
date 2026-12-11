@@ -417,6 +417,23 @@ export interface VatReturnBreakdown {
   importedServices: number | null;
 }
 
+export interface VatReturnPeriodDetail {
+  /** Source period label as presented in the VAT workbook. */
+  periodLabel: string;
+  /** Normalised calendar month (YYYY-MM) where the source label is recognisable. */
+  periodKey: string | null;
+  /** Sum of comparable sales categories; null when any required category is missing. */
+  salesAmount: number | null;
+  salesComplete: boolean;
+  standardRatedSales: number | null;
+  zeroRatedSales: number | null;
+  exemptSales: number | null;
+  deemedSales: number | null;
+  outputVat: number | null;
+  sourceFile: string;
+  sourceRows: number[];
+}
+
 export interface PayeSummaryBreakdown {
   grossEmoluments: number | null;
   taxablePay: number | null;
@@ -443,6 +460,8 @@ export interface ExternalSummaryRecord {
   transactionRowsTruncated?: boolean;
   /** Separate VAT return bases retained independently; never summed into generic sales/purchases. */
   vatBreakdown?: VatReturnBreakdown;
+  /** Monthly VAT sales periods retained for period-aware third-party examination. */
+  vatPeriods?: VatReturnPeriodDetail[];
   /** Payroll totals retained separately; PAYE liability is not recalculated from incomplete employee data. */
   payeSummary?: PayeSummaryBreakdown;
 }
