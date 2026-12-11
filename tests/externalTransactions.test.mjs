@@ -251,3 +251,58 @@ test('VAT import preserves missing category values as null rather than zero', as
   assert.equal(records[0].vatBreakdown?.zeroRatedSales, null);
   assert.equal(records[0].vatBreakdown?.exemptSales, null);
 });
+
+
+test('third-party WHT import excludes records belonging to other taxpayers', async () => {
+  const csv = [
+    'Supplier Identification Number,Supplier Name,Taxpayer Identification Number,Taxpayer Name,Tax Rate,Payment Date,Amount Paid,Tax Deducted,Tax Remitted,Fiscal Year,Return Number',
+    '1000358204,BLOCK TECHNICAL SERVICES LTD,1000507394,ISINGIRO DISTRICT LOCAL GOVERNMENT,6,30/06/2025,100,6,6,2024-25,WHT-1',
+    '1000111111,OTHER SUPPLIER,1000507394,ISINGIRO DISTRICT LOCAL GOVERNMENT,6,30/06/2025,900,54,54,2024-25,WHT-2',
+  ].join('\n');
+  const file = new File([csv], 'wht-third-party.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'wht_sales',
+    sheet: inspected.sheets[0],
+    mapping: inspected.sheets[0].suggestedMapping,
+    workspaceReturns: [{ metadata: { financialYear: '2024/25', tin: '1000358204', periodFrom: '', periodTo: '' } }],
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].salesAmount, 100);
+  assert.equal(records[0].taxAmount, 6);
+  assert.equal(records[0].recordCount, 1);
+  assert.equal(records[0].transactionRows?.length, 1);
+  assert.equal(records[0].transactionRows?.[0].taxpayerTin, '1000358204');
+});
+
+test('Income Tax WHT credit comparison uses taxpayer-matched third-party tax deducted', async () => {
+  const { buildExternalVarianceAnalysis } = await import('../src/engine/riskAndValidationEngine.ts');
+  const parsedReturn = {
+    id: 'return-wht-credit',
+    metadata: { financialYear: '2024/25' },
+    fields: { schWthdGrossTax: { value: 100000, manualOverride: undefined } },
+    sectionAvailability: { profitAndLoss: false },
+  };
+  const external = {
+    id: 'wht-third-party',
+    sourceType: 'wht_sales',
+    financialYear: '2024/25',
+    fileName: 'wht-third-party.csv',
+    uploadedAt: '',
+    entryMode: 'file_upload',
+    salesAmount: 500000,
+    purchasesAmount: null,
+    taxAmount: 95000,
+    recordCount: 3,
+    periodCoverage: 'FY 2024/25',
+  };
+  const result = buildExternalVarianceAnalysis([parsedReturn], [external])[0];
+  const check = result.expenseRows.find((row) => row.id === 'ext_wht_credit');
+  assert.ok(check);
+  assert.equal(check.returnAmount, 100000);
+  assert.equal(check.externalAmount, 95000);
+  assert.equal(check.varianceAmount, 5000);
+  assert.equal(check.status, 'REVIEW');
+  assert.match(check.finding, /certificates, missing agents and reporting periods/);
+});
