@@ -141,6 +141,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the Seller TIN column before importing. The application must confirm that the invoices belong to this taxpayer.' });
       return;
     }
+    if (selectedSourceType === 'ifmis' && !mapping.taxpayerTinCol) {
+      setStatusMsg({ type: 'err', text: 'Map the supplier / taxpayer TIN column before importing IFMIS payments. The supplier TIN is the unique identifier for the IFMIS–EFRIS comparison.' });
+      return;
+    }
+    if (selectedSourceType === 'ifmis' && (!mapping.ifmisFdnCol || !mapping.ifmisFdnAmountCol)) {
+      setStatusMsg({ type: 'err', text: 'Map both the FDN and FDN Amount columns before importing. The VAT-exclusive IFMIS base is derived from the FDN amount and the VAT on its matched EFRIS invoice.' });
+      return;
+    }
     if (selectedSourceType === 'vat_return' && !activeSheet?.reportTaxpayerTin) {
       setStatusMsg({ type: 'err', text: 'The VAT report does not expose a taxpayer TIN in its report header. Do not import it until the taxpayer identity can be verified.' });
       return;
@@ -259,10 +267,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => downloadExternalTemplate('efris_sales')}
+                onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : 'efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
-                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : 'Download EFRIS sales template'}
+                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'Download IFMIS FDN reconciliation template' : 'Download EFRIS sales template'}
               </button>
             </div>
           ) : (
@@ -281,6 +289,31 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     {inspected.sheets.map((sheet, index) => <option key={sheet.sheetName} value={index}>{sheet.sheetName}</option>)}
                   </select>
                 </label>
+              )}
+              {mapping && activeSheet && selectedSourceType === 'ifmis' && (
+                <div className="grid gap-3 md:grid-cols-3">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Supplier / taxpayer TIN
+                    <select value={mapping.taxpayerTinCol} onChange={(event) => setMapping({ ...mapping, taxpayerTinCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select supplier TIN column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-700">
+                    FDN column
+                    <select value={mapping.ifmisFdnCol || ''} onChange={(event) => setMapping({ ...mapping, ifmisFdnCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select FDN column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-700">
+                    FDN amount column (VAT-inclusive)
+                    <select value={mapping.ifmisFdnAmountCol || ''} onChange={(event) => setMapping({ ...mapping, ifmisFdnAmountCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select FDN amount column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                </div>
               )}
               {mapping && activeSheet && selectedSourceType === 'efris_sales' && (
                 <div className="grid gap-3 md:grid-cols-3">
@@ -409,12 +442,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     })}
                   </tr>
                   <tr className="border-b border-slate-100">
-                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments potentially not fiscalised (gross/payment basis)</th>
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments exceeding issued EFRIS invoices (VAT-exclusive)</th>
                     {comparisonYears.map((fy) => {
-                      const rows = ifmisReconciliation.rows.filter((row) => row.payment.financialYear === fy && row.potentialUndeclaredSales);
-                      const amount = rows.reduce((sum, row) => sum + (row.potentialSalesAmountInclusive ?? 0), 0);
+                      const rows = ifmisReconciliation.rows.filter((row) => row.financialYear === fy);
                       const sourceRows = ifmisRecords.filter((record) => record.financialYear === fy);
-                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{rows.length} flagged payments</div></>}</td>;
+                      const completeRows = rows.filter((row) => row.complete);
+                      const amount = completeRows.reduce((sum, row) => sum + row.positiveVarianceExclusive, 0);
+                      const incompleteRows = rows.filter((row) => !row.complete);
+                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{completeRows.filter((row) => row.varianceExclusive > 1).length} TIN variance(s)</div>{incompleteRows.length > 0 && <div className="text-amber-700">{incompleteRows.length} TIN group(s) incomplete</div>}</>}</td>;
                     })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
@@ -448,7 +483,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
             <strong>VAT sales basis:</strong> zero-rated local and export sales, exempt local sales, standard-rated VAT-charged sales and standard-rated deemed sales. Capital goods disposals and imported services are excluded from operating sales. Missing evidence is not treated as zero. Multiple uploads for the same source and year are flagged rather than added together.
           </div>
-          <div className="px-4 pb-3 text-xs text-slate-500">This reconciliation is an examination lead, not an assessment. Confirm accounting treatment, reporting periods, credit notes, non-VATable income and timing differences.</div>
+          <div className="px-4 pb-3 text-xs text-slate-500">This is the positive difference between VAT-exclusive IFMIS FDN values (FDN amount less the VAT on the exactly matched EFRIS invoice) and VAT-exclusive issued EFRIS invoices, grouped by supplier TIN and financial year. Repeated IFMIS rows for the same TIN/FDN/FY are counted once. No VAT rate is assumed. Incomplete FDN, TIN or invoice evidence is excluded from the variance and requires manual review. The result is an examination lead, not an assessment.</div>
         </section>
        )}
 
