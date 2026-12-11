@@ -647,7 +647,10 @@ export default function App() {
               onReturnsParsed={handleReturnsParsed}
               onLoadSampleReturns={handleLoadSampleReturns}
               activeWorkspace={activeWorkspace}
-              onOpenExternalUpload={() => setActiveView('external-data')}
+              sortedReturns={sortedReturns}
+              externalRecords={externalRecords}
+              onAddExternalRecords={handleAddExternalRecords}
+              onDeleteExternalRecord={handleDeleteExternalRecord}
             />
           )}
 
