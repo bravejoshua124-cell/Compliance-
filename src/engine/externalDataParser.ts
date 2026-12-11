@@ -858,7 +858,6 @@ export function buildExternalRecordsFromSheet(params: {
         sampleRows: g.samples,
         transactionRows: g.transactions,
         transactionRowsTruncated: g.transactionsTruncated,
-        vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
       });
       continue;
     }
