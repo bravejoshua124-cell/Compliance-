@@ -482,6 +482,7 @@ export type AppView =
   | 'dashboard'
   | 'upload'
   | 'external-data'
+  | 'purchases'
   | 'profile'
   | 'balance-sheet'
   | 'profit-loss'
