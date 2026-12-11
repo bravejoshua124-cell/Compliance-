@@ -46,6 +46,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     () => externalRecords.filter((record) => record.sourceType === 'efris_sales'),
     [externalRecords]
   );
+  const salesEvidenceRecords = useMemo(
+    () => externalRecords.filter((record) => record.sourceType === 'efris_sales' || record.sourceType === 'vat_return'),
+    [externalRecords]
+  );
   const analysis = useMemo(
     () => buildExternalVarianceAnalysis(sortedReturns, efrisRecords),
     [sortedReturns, efrisRecords]
@@ -190,7 +194,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           </div>
           <div className="rounded-md bg-slate-50 p-3">
             <div className="text-xs text-slate-500">External sales datasets</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{externalRecords.filter((record) => record.sourceType === 'efris_sales' || record.sourceType === 'vat_return').length}</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{salesEvidenceRecords.length}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
             <div className="text-xs text-slate-500">Financial years compared</div>
@@ -326,25 +330,25 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             </div>
           )}
           <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
-            <strong>Comparison basis:</strong> the EFRIS sales amount is taken from the selected column. Where the report provides “Net Amount Ugx + LED Payable”, that is suggested ahead of “Net Amount Ugx”. Confirm that the selected basis is appropriate for comparison with Income Tax turnover. Credit notes, cancellations, exemptions, non-EFRIS revenue and timing differences require officer review.
+            <strong>Comparison basis:</strong> {selectedSourceType === 'vat_return' ? 'VAT sales are derived from the monthly sales categories in the VAT report; capital goods disposals and imported services are excluded.' : 'The EFRIS sales amount is taken from the selected column. Where the report provides “Net Amount Ugx + LED Payable”, that is suggested ahead of “Net Amount Ugx”.'} Confirm that the selected basis is appropriate for comparison with Income Tax turnover. Credit notes, cancellations, exemptions, non-EFRIS revenue and timing differences require officer review.
           </div>
         </div>
       </section>
       )}
 
-      {mode === 'upload' && efrisRecords.length > 0 && (
+      {mode === 'upload' && salesEvidenceRecords.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">2. Imported EFRIS sales evidence</h3>
-            <p className="mt-1 text-xs text-slate-600">Only the EFRIS sales datasets are included in this analysis.</p>
+            <h3 className="text-sm font-semibold text-slate-900">Imported sales evidence</h3>
+            <p className="mt-1 text-xs text-slate-600">Each source is retained by financial year. Multiple uploads for the same source and year are flagged in the analysis rather than added together.</p>
           </div>
           <div className="divide-y divide-slate-100">
-            {efrisRecords.map((record) => (
+            {salesEvidenceRecords.map((record) => (
               <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div>
                   <div className="text-sm font-medium text-slate-900">{record.fileName}</div>
-                  <div className="mt-1 text-xs text-slate-500">FY {record.financialYear} · {record.recordCount} invoice rows · {record.periodCoverage}</div>
-                  <div className="mt-1 text-xs font-semibold tabular-nums text-slate-800">UGX {formatUgx(record.salesAmount)}</div>
+                  <div className="mt-1 text-xs text-slate-500">{record.sourceType === 'vat_return' ? 'VAT return' : 'EFRIS sales'} · FY {record.financialYear} · {record.recordCount} source rows · {record.periodCoverage}</div>
+                  <div className="mt-1 text-xs font-semibold tabular-nums text-slate-800">{record.salesAmount === null ? 'Incomplete' : 'UGX ' + formatUgx(record.salesAmount)}</div>
                 </div>
                 <button type="button" onClick={() => onDeleteExternalRecord(record.id)} className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:text-rose-900">
                   <Trash2 className="h-3.5 w-3.5" />Remove
@@ -352,7 +356,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               </div>
             ))}
           </div>
-              {mode === 'analysis' && (
+        </section>
+      )}
+
+      {mode === 'analysis' && (
         <section className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-3">
             <h3 className="text-sm font-semibold text-slate-900">IT, VAT and EFRIS sales reconciliation</h3>
