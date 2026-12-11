@@ -19,6 +19,7 @@ import type {
   ReportValidationSummaryItem,
   RiskFlag,
   TaxpayerWorkspace,
+  ExternalSummaryRecord,
 } from '../types/ura';
 import {
   computeYearIndicators,
@@ -26,7 +27,7 @@ import {
   formatSignedUgx,
   formatUgx,
 } from '../engine/comparativeEngine';
-import { getPeriodDurationDays } from '../engine/riskAndValidationEngine';
+import { buildExternalVarianceAnalysis, getPeriodDurationDays } from '../engine/riskAndValidationEngine';
 import { TrendChartsGrid } from './TrendCharts';
 
 interface DashboardViewProps {
@@ -35,6 +36,7 @@ interface DashboardViewProps {
   risks: RiskFlag[];
   reconChecks: ReconciliationCheck[];
   openingClosingChecks: OpeningClosingCheck[];
+  externalRecords: ExternalSummaryRecord[];
   displayMode?: DisplayMode;
   onNavigate: (view: AppView) => void;
   onLoadSampleReturns: () => Promise<void>;
@@ -46,6 +48,7 @@ export const HomeDashboardView: React.FC<DashboardViewProps> = ({
   risks,
   reconChecks,
   openingClosingChecks,
+  externalRecords,
   displayMode = 'clean',
   onNavigate,
   onLoadSampleReturns,
@@ -56,6 +59,11 @@ export const HomeDashboardView: React.FC<DashboardViewProps> = ({
   const allIndicators = useMemo(
     () => sortedReturns.map((r) => computeYearIndicators(r)),
     [sortedReturns]
+  );
+
+  const externalVariance = useMemo(
+    () => buildExternalVarianceAnalysis(sortedReturns, externalRecords),
+    [sortedReturns, externalRecords]
   );
 
   if (!workspace || sortedReturns.length === 0) {
@@ -394,6 +402,62 @@ export const HomeDashboardView: React.FC<DashboardViewProps> = ({
             }
           />
         </div>
+      </section>
+
+      {/* External evidence examination queue */}
+      <section className="border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Sales & Purchase Evidence Review</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">Compare filed Income Tax figures with VAT, EFRIS, IFMIS and WHT evidence. Differences are examination leads, not assessments.</p>
+          </div>
+          <button type="button" onClick={() => onNavigate('external-data')} className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+            {externalRecords.length > 0 ? 'Review source data' : 'Upload third-party data'}
+          </button>
+        </div>
+        {externalRecords.length === 0 ? (
+          <div className="px-4 py-5 text-xs text-slate-600">
+            No third-party schedules have been attached to this taxpayer workspace. Upload available VAT returns, EFRIS sales and purchases, IFMIS payment schedules, and WHT third-party reports to start verification. Missing evidence is not treated as zero.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {externalVariance.map((year) => {
+              const rows = [...year.salesRows, ...year.expenseRows];
+              const flagged = rows.filter((row) => row.status === 'FAILED' || row.status === 'REVIEW');
+              const incomplete = rows.filter((row) => row.status === 'INSUFFICIENT DATA');
+              return (
+                <div key={year.returnId} className="p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-900">FY {year.financialYear}</div>
+                    <div className="flex flex-wrap gap-2 text-[11px]">
+                      <span className={flagged.length > 0 ? 'font-semibold text-amber-700' : 'text-emerald-700'}>{flagged.length} variance(s) for review</span>
+                      <span className="text-slate-500">{incomplete.length} comparison(s) with insufficient data</span>
+                    </div>
+                  </div>
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {[{ title: 'Sales / income', items: year.salesRows }, { title: 'Purchases / expenses', items: year.expenseRows }].map((group) => (
+                      <div key={group.title} className="rounded border border-slate-100">
+                        <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">{group.title}</div>
+                        <div className="divide-y divide-slate-100">
+                          {group.items.map((row) => (
+                            <div key={row.id} className="px-3 py-2.5">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="text-[11px] font-medium text-slate-800">{row.sourceLabel}</div>
+                                <span className={row.status === 'FAILED' ? 'text-[10px] font-semibold text-rose-700' : row.status === 'REVIEW' ? 'text-[10px] font-semibold text-amber-700' : row.status === 'PASS' ? 'text-[10px] font-semibold text-emerald-700' : 'text-[10px] font-semibold text-slate-500'}>{row.status}</span>
+                              </div>
+                              <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{row.finding}</p>
+                              {row.varianceAmount !== null && <div className="mt-1 font-mono-num text-[11px] text-slate-700">Variance (P&L less source): UGX {formatSignedUgx(row.varianceAmount)}{row.variancePct !== null ? ` · ${row.variancePct.toFixed(2)}%` : ''}</div>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Interactive Trend Charts */}
