@@ -385,7 +385,7 @@ function suggestMappingForHeaders(
   const taxpayerTinCol = sourceType === 'paye'
     ? findBestHeaderCol(headers, [/employer\s*tin/i, /employer\s*identification\s*number/i, /taxpayer\s*tin/i])
     : sourceType === 'efris_sales'
-    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
+    ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /^supplier\s*tin$/i, /supplier\s*identification\s*number/i])
     : sourceType === 'efris_purchases'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'wht_sales'
