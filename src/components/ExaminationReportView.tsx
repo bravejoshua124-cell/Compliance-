@@ -11,6 +11,7 @@ import type {
 } from '../types/ura';
 import { formatUgx } from '../engine/comparativeEngine';
 import { buildExternalVarianceAnalysis } from '../engine/riskAndValidationEngine';
+import { buildTaxRiskRegister } from '../engine/riskRegisterEngine';
 
 interface ExaminationReportViewProps {
   workspace: TaxpayerWorkspace | null;
@@ -54,6 +55,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
   const unresolvedContinuity = openingClosingChecks.filter((check) => check.status !== 'Passed').length;
   const generatedAt = new Date().toLocaleString();
   const externalComparisons = buildExternalVarianceAnalysis(sortedReturns, workspace.externalRecords || []);
+  const riskRegister = buildTaxRiskRegister(risks, sortedReturns, workspace.externalRecords || [], riskReviews);
 
   return (
     <div className="space-y-5">
@@ -136,6 +138,31 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="text-sm font-bold">2A. Central tax risk register and evidence plan</h2>
+          <p className="mt-1 text-[10px] text-slate-600">Each entry consolidates the analytical indicator, available source references, suggested supporting documents and recorded officer disposition. References show which uploaded records were available to the review; they are not proof of an adjustment.</p>
+          {riskRegister.length === 0 ? <p className="mt-2 text-xs text-slate-500">No risk register entries are available.</p> : (
+            <div className="mt-2 space-y-3">
+              {riskRegister.map((entry) => (
+                <div key={entry.id} className="break-inside-avoid border border-slate-300 p-3 text-[10px]">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div><div className="font-semibold uppercase text-slate-500">{entry.severity} · {entry.category} · {entry.financialYear}</div><h3 className="mt-0.5 text-xs font-bold">{entry.title}</h3></div>
+                    <div className="font-semibold">{entry.status}</div>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div><strong>Variance / movement:</strong> {money(entry.variance)}{entry.variancePercent !== null ? ` · ${entry.variancePercent}%` : ''}</div>
+                    <div><strong>Evidence value:</strong> Not separately quantified</div>
+                    <div className="sm:col-span-2"><strong>Rationale:</strong> {entry.rationale}</div>
+                    <div><strong>Suggested documents:</strong><ul className="mt-1 list-disc pl-4">{entry.suggestedDocuments.map((document) => <li key={document}>{document}</li>)}</ul></div>
+                    <div><strong>Available source references:</strong>{entry.evidenceReferences.length ? <ul className="mt-1 list-disc pl-4">{entry.evidenceReferences.map((reference) => <li key={reference}>{reference}</li>)}</ul> : <div className="mt-1 text-slate-500">No matching source reference identified in the current workspace.</div>}</div>
+                    <div className="sm:col-span-2 border-t border-dashed border-slate-300 pt-2"><strong>Officer conclusion:</strong> {entry.officerConclusion || 'Not recorded'} <span className="ml-3"><strong>Action:</strong> {entry.officerAction || 'Not recorded'}</span></div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
