@@ -28,6 +28,7 @@ import { formatPercent, formatSignedUgx, formatUgx } from '../engine/comparative
 import {
   buildExternalVarianceAnalysis,
   buildExternalTransactionReconciliation,
+  assessWhtTaxCalculation,
   getPeriodDurationDays,
 } from '../engine/riskAndValidationEngine';
 import type { StandardCheckStatus } from '../engine/financialStatementsEngine';
@@ -917,10 +918,12 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
-                  {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Rate', 'Expected WHT (UGX)', 'Tax remitted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+                  {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Rate', 'Expected WHT (UGX)', 'WHT arithmetic check', 'Tax remitted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
-                  {transactionReconciliation.rows.slice(0, 200).map((row) => (
+                  {transactionReconciliation.rows.slice(0, 200).map((row) => {
+                    const whtValidation = assessWhtTaxCalculation(row.payment);
+                    return (
                     <tr key={row.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
                       <td className="px-3 py-2">{row.payment.taxpayerName || row.payment.taxpayerTin || 'TIN missing'}<span className="block text-[10px] text-slate-500">{row.payment.taxpayerTin}</span></td>
@@ -928,13 +931,20 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
                       <td className="px-3 py-2">{row.payment.taxRate !== null ? `${row.payment.taxRate}%` : '—'}</td>
-                      <td className="px-3 py-2 text-right font-mono-num">{row.payment.amount !== null && row.payment.taxRate !== null ? formatUgx(row.payment.amount * row.payment.taxRate / 100) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{whtValidation.expectedTax !== null ? formatUgx(whtValidation.expectedTax) : '—'}</td>
+                      <td className="px-3 py-2">
+                        <span className={whtValidation.status === 'CONSISTENT' ? 'font-semibold text-emerald-700' : whtValidation.status === 'REVIEW' ? 'font-semibold text-amber-700' : 'font-semibold text-slate-500'}>{whtValidation.status}</span>
+                        {whtValidation.deductionVariance !== null && <div className="mt-0.5 text-[10px] text-slate-600">Deducted less expected: {formatSignedUgx(whtValidation.deductionVariance)}</div>}
+                        {whtValidation.remittanceVariance !== null && <div className="text-[10px] text-slate-600">Remitted less deducted: {formatSignedUgx(whtValidation.remittanceVariance)}</div>}
+                        <div className="mt-0.5 text-[10px] text-slate-500">{whtValidation.note}</div>
+                      </td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxRemitted !== null ? formatUgx(row.payment.taxRemitted) : '—'}</td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
                       <td className="px-3 py-2">{row.status}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
