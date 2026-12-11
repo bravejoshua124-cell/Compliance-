@@ -983,7 +983,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   })}
                 </tbody>
               </table>
-            </div></div></details>
+            </div></details>
           ) : (
             <p className="px-4 pb-4 text-xs text-slate-500">Add incoming EFRIS invoices and supplier WHT payment schedules to compare supplier invoices with payments.</p>
           )}
