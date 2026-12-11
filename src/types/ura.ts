@@ -402,6 +402,7 @@ export interface ExternalTransactionRecord {
   ifmisBuyerName?: string;
   ifmisStation?: string;
   ifmisCurrency?: string;
+  purchaseDocumentType?: string;
 }
 
 export interface VatReturnBreakdown {
@@ -451,6 +452,13 @@ export interface ExternalSummaryRecord {
   entryMode: 'file_upload' | 'manual_entry';
   salesAmount: number | null;
   purchasesAmount: number | null;
+  /** EFRIS purchase components; credit memos are income and excluded from net purchases. */
+  purchaseBreakdown?: {
+    invoicePurchases: number;
+    discounts: number;
+    creditNotes: number;
+    creditMemoIncome: number;
+  };
   taxAmount: number | null;
   recordCount: number;
   periodCoverage: string;

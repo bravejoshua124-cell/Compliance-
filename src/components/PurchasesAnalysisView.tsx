@@ -22,6 +22,10 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     const value = ret?.fields?.prftLossTotalPrchs?.value;
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
   };
+  const getEfrisPurchaseBreakdown = (fy: string) => {
+    const rows = externalRecords.filter((record) => record.sourceType === 'efris_purchases' && record.financialYear === fy);
+    return rows.length === 1 ? rows[0].purchaseBreakdown ?? null : null;
+  };
   const getEvidence = (source: 'efris_purchases' | 'vat_return', fy: string): AmountState => {
     const rows = externalRecords.filter((record) => record.sourceType === source && record.financialYear === fy);
     const amount = source === 'vat_return' ? rows[0]?.purchasesAmount : rows[0]?.purchasesAmount;
@@ -66,6 +70,10 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
         <thead className="bg-slate-50"><tr><th className="sticky left-0 min-w-52 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-700">Comparison measure</th>{years.map((fy) => <th key={fy} className="min-w-40 border-b border-slate-200 px-3 py-3 text-right font-semibold text-slate-800">FY {fy}</th>)}</tr></thead>
         <tbody>
           <tr className="border-b border-slate-100 bg-blue-50/40"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/40 px-3 py-3 text-left font-semibold text-slate-800">EFRIS purchases (evidence base)</th>{years.map((fy) => <td key={fy} className="px-3 py-3 text-right">{cell(getEvidence('efris_purchases', fy))}</td>)}</tr>
+          <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">EFRIS purchase invoices (before adjustments)</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.invoicePurchases) : <span className="text-slate-400">—</span>}</td>; })}</tr>
+          <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">Less: Discounts</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.discounts) : <span className="text-slate-400">—</span>}</td>; })}</tr>
+          <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">Less: Credit notes</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.creditNotes) : <span className="text-slate-400">—</span>}</td>; })}</tr>
+          <tr className="border-b border-slate-100 bg-amber-50/30"><th className="sticky left-0 border-r border-slate-100 bg-amber-50/30 px-3 py-2 pl-6 text-left font-normal text-slate-700">Credit memos (income; excluded from purchases)</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.creditMemoIncome) : <span className="text-slate-400">—</span>}</td>; })}</tr>
           <tr className="border-b border-slate-100"><th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">VAT declared purchases</th>{years.map((fy) => <td key={fy} className="px-3 py-3 text-right">{cell(getEvidence('vat_return', fy))}</td>)}</tr>
           <tr className="border-b border-slate-100"><th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">Income Tax declared purchases</th>{years.map((fy) => { const value = getItPurchases(fy); return <td key={fy} className="px-3 py-3 text-right">{value === null ? <span className="text-slate-400">Not available</span> : <span className="tabular-nums">{formatUgx(value)}</span>}</td>; })}</tr>
           <tr className="border-b border-slate-100 bg-slate-50/70"><th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">VAT less EFRIS</th>{years.map((fy) => <td key={fy} className="px-3 py-3 text-right">{difference(getEvidence('vat_return', fy), getEvidence('efris_purchases', fy))}</td>)}</tr>
@@ -74,7 +82,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
         </tbody>
       </table></div>}
       <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
-        <strong>Comparison basis:</strong> EFRIS purchase net values (excluding VAT) are compared with VAT-return local plus imported purchase bases and Income Tax total purchases. Input VAT is displayed separately in the underlying VAT return and is not added to the purchase cost. Missing values remain incomplete; multiple uploads are not aggregated.
+        <strong>Comparison basis:</strong> EFRIS purchase invoices are aggregated first, then discounts and credit notes are deducted. Credit memos are treated as income and excluded from purchases. The resulting net EFRIS purchases (excluding VAT) are compared with VAT-return local plus imported purchase bases and Income Tax total purchases. Input VAT is not added to purchase cost. Missing values remain incomplete; multiple uploads are not aggregated.
       </div>
     </section>
     <section className="rounded-lg border border-slate-200 bg-white p-4">
@@ -84,7 +92,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
         <li>Reconcile EFRIS invoice dates and financial years to the VAT tax periods and the Income Tax accounting period; timing differences may arise.</li>
         <li>Check whether VAT purchases include exempt, non-creditable, capital, imported or other categories that are not directly comparable to ordinary EFRIS purchases.</li>
         <li>Do not treat input VAT as a purchase expense or assume every EFRIS invoice is deductible for Income Tax or eligible for input VAT recovery.</li>
-        <li>Differences are review leads. Consider opening creditors, accruals, advances, credit notes, debit notes, imports, non-EFRIS purchases and omitted/duplicate invoices before drawing a conclusion.</li>
+        <li>Differences are review leads. Verify the document-type mapping and source amounts for discounts, credit notes and credit memos; consider opening creditors, accruals, advances, debit notes, imports, non-EFRIS purchases and omitted/duplicate invoices before drawing a conclusion.</li>
       </ul>
       <button type="button" onClick={() => onNavigate('external-data')} className="mt-3 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Upload / manage supporting evidence</button>
     </section>

@@ -329,6 +329,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     ['Invoice / FDN reference', 'refCol'],
                     ['Invoice date', 'dateCol'],
                     ['Supplier name', 'counterpartyCol'],
+                    ['Document / transaction type (invoice, discount, credit note, credit memo)', 'purchaseDocumentTypeCol'],
                   ] as Array<[string, keyof ColumnMappingConfig]>).map(([label, key]) => (
                     <label key={key} className="block text-xs font-medium text-slate-700">
                       {label}
