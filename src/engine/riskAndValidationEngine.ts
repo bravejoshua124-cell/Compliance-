@@ -155,6 +155,15 @@ export function buildExternalVarianceAnalysis(
 
   return sortedReturns.map((ret) => {
     const fy = ret.metadata.financialYear;
+    const periodStartMatch = ret.metadata.periodFrom.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/);
+    const periodStartTimestamp = periodStartMatch
+      ? Date.UTC(Number(periodStartMatch[3]), Number(periodStartMatch[2]) - 1, Number(periodStartMatch[1]))
+      : null;
+    const capitalAllowanceRegimeNote = periodStartTimestamp === null
+      ? 'Verify the applicable statutory depreciation regime for the return period, class mapping, asset additions/disposals and supporting invoices; period start is unavailable.'
+      : periodStartTimestamp < Date.UTC(2021, 6, 1)
+      ? 'Verify the pre-1 July 2021 four-pool regime (40%, 35%, 30% and 20%), asset class mapping, additions/disposals and supporting invoices.'
+      : 'Verify the post-1 July 2021 three-pool regime (40%, 30% and 20%), legacy fourth-column treatment, asset class mapping and supporting invoices.';
     const agg = aggByFy[fy];
     const v = (k: string) => getEffectiveFieldValue(ret.fields[k]);
 
@@ -2112,6 +2121,19 @@ export function buildPivotedReconciliationRows(
   });
 }
 
+/** Returns an expense-to-sales percentage only where both source amounts are available and sales are positive. */
+export function calculateExpenseToSalesRatio(expenses: number | null, sales: number | null): number | null {
+  if (expenses === null || sales === null || !Number.isFinite(expenses) || !Number.isFinite(sales) || sales <= 0) {
+    return null;
+  }
+  return Number(((expenses / sales) * 100).toFixed(2));
+}
+
+/** A ratio movement is a review lead only; no industry benchmark or deductibility conclusion is inferred. */
+export function hasMaterialExpenseRatioIncrease(previousRatio: number | null, currentRatio: number | null): boolean {
+  return previousRatio !== null && currentRatio !== null && currentRatio - previousRatio >= 5;
+}
+
 export function runRiskAnalysis(
   sortedReturns: ParsedReturn[],
   reconChecks: ReconciliationCheck[],
@@ -2221,7 +2243,7 @@ export function runRiskAnalysis(
               : null,
           reason: `Tax allowances (${formatUgx(ind.taxCapitalAllowances)}) diverge from accounting depr. (${formatUgx(ind.accountingDepreciation)})`,
           supportingFigures: `Depr: ${formatUgx(ind.accountingDepreciation)} | Tax Allow: ${formatUgx(ind.taxCapitalAllowances)}`,
-          suggestedVerification: 'Verify asset class rates (40/35/30/20%) and additions invoices',
+          suggestedVerification: capitalAllowanceRegimeNote,
         });
       }
     }
@@ -2458,6 +2480,26 @@ export function runRiskAnalysis(
         reason: `Other expenses ${formatPercent(otherExpMov.percentChange)} (${formatUgx(otherExpMov.absoluteChange)})`,
         supportingFigures: `${formatUgx(prevInd.otherExpenses)} → ${formatUgx(currInd.otherExpenses)}`,
         suggestedVerification: 'Review largest Other Expenses line items against vouchers',
+      });
+    }
+
+    // E2. Expense burden relative to sales. This is a within-taxpayer trend, not an industry benchmark.
+    const previousExpenseRatio = calculateExpenseToSalesRatio(prevInd.operatingExpenses, prevInd.sales);
+    const currentExpenseRatio = calculateExpenseToSalesRatio(currInd.operatingExpenses, currInd.sales);
+    if (hasMaterialExpenseRatioIncrease(previousExpenseRatio, currentExpenseRatio)) {
+      const ratioIncrease = Number((currentExpenseRatio! - previousExpenseRatio!).toFixed(2));
+      risks.push({
+        id: `risk_opexp_ratio_${prev.id}_${curr.id}`,
+        severity: 'Medium',
+        category: 'Operating Cost Trends',
+        title: 'Operating Expenses Increase Relative to Sales',
+        item: 'Operating Expenses as a Percentage of Sales',
+        yearsCompared: pairLabel,
+        amountMovement: opExpMov.absoluteChange,
+        percentMovement: ratioIncrease,
+        reason: `Operating expenses increased from ${previousExpenseRatio}% to ${currentExpenseRatio}% of sales (a ${ratioIncrease} percentage-point increase).`,
+        supportingFigures: `Prior year: expenses ${formatUgx(prevInd.operatingExpenses)} / sales ${formatUgx(prevInd.sales)}; current year: expenses ${formatUgx(currInd.operatingExpenses)} / sales ${formatUgx(currInd.sales)}.`,
+        suggestedVerification: 'Obtain expense ledger by account, compare major cost movements with sales activity, and vouch material invoices, contracts and proof of payment. No external industry benchmark has been applied.',
       });
     }
 
