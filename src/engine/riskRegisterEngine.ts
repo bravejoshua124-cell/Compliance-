@@ -58,7 +58,7 @@ export function buildTaxRiskRegister(
   externalRecords: ExternalSummaryRecord[] = [],
   reviews: Record<string, RiskReviewState> = {},
 ): TaxRiskRegisterEntry[] {
-  const entries = risks.map((risk) => {
+  const entries = risks.map((risk): TaxRiskRegisterEntry => {
     const matchingReturns = returns.filter((ret) => periodMatches(ret.metadata.financialYear, risk));
     const matchingExternal = externalRecords.filter((record) =>
       risk.yearsCompared.includes(record.financialYear)
