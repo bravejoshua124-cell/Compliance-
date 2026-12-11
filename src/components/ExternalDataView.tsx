@@ -41,15 +41,7 @@ interface ExternalDataViewProps {
   onDeleteExternalRecord: (recordId: string) => void;
 }
 
-const SOURCE_ORDER: ExternalSourceType[] = [
-  'vat_return',
-  'efris_sales',
-  'efris_purchases',
-  'ifmis',
-  'wht_sales',
-  'wht_purchases',
-  'paye',
-];
+
 
 export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   workspace,
@@ -233,80 +225,58 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
   const renderStatus = (status: StandardCheckStatus) => {
     const Icon =
-      status === 'PASS'
-        ? CheckCircle2
-        : status === 'FAILED'
-        ? AlertCircle
-        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
-        ? AlertTriangle
-        : Info;
+      status === 'PASS' ? CheckCircle2 :
+      status === 'FAILED' ? AlertCircle :
+      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? AlertTriangle : Info;
     const tone =
-      status === 'PASS'
-        ? 'text-emerald-700'
-        : status === 'FAILED'
-        ? 'text-rose-700'
-        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
-        ? 'text-amber-700'
-        : 'text-slate-500';
-    return (
-      <span className={`inline-flex items-center gap-1 font-semibold whitespace-nowrap ${tone}`}>
-        <Icon className="h-3.5 w-3.5 shrink-0" />
-        {status}
-      </span>
-    );
+      status === 'PASS' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' :
+      status === 'FAILED' ? 'text-rose-700 bg-rose-50 border-rose-200' :
+      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? 'text-amber-800 bg-amber-50 border-amber-200' :
+      'text-slate-600 bg-slate-50 border-slate-200';
+    const label =
+      status === 'PASS' ? 'Consistent' :
+      status === 'FAILED' ? 'Difference flagged' :
+      status === 'REVIEW' ? 'Needs checking' :
+      status === 'INSUFFICIENT DATA' ? 'Missing information' : 'Not applicable';
+    return <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${tone}`}><Icon className="h-3.5 w-3.5 shrink-0" />{label}</span>;
   };
 
+  const displayDomain = (domain: string) =>
+    domain === 'Sales Verification' ? 'Sales checks' :
+    domain === 'Purchases & Expenses Verification' ? 'Purchases and expense checks' :
+    domain === 'Employment Tax Verification' ? 'Payroll checks' :
+    domain === 'Tax Credits Verification' ? 'Tax credit checks' : domain;
+  const displaySourceLabel = (label: string) =>
+    label === 'VAT Return Sales' ? 'VAT sales reported' :
+    label === 'EFRIS Issued Sales' ? 'EFRIS sales invoices' :
+    label === 'IFMIS Govt Payments' ? 'Government payments (IFMIS)' :
+    label === 'WHT 3rd-Party Sales' ? 'Customer payments reported under WHT' :
+    label === 'VAT Return Purchases' ? 'VAT purchases reported' :
+    label === 'EFRIS Purchases' ? 'EFRIS supplier invoices' :
+    label === 'PAYE Gross Emoluments' ? 'Payroll gross pay' :
+    label === 'PAYE Tax Remitted' ? 'PAYE payments made' : label;
+  const displayFinding = (finding: string) =>
+    finding.replaceAll('P&L', 'Income Tax return').replaceAll('3rd-Party', 'third-party');
   const activeMeta = EXTERNAL_SOURCE_CATALOG[selectedSourceType];
 
   return (
     <div className="space-y-5">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Uploaded 3rd-Party Schedules</div>
-          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
-            {kpiSummary.datasetCount}
-          </div>
-        </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Financial Years Covered</div>
-          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
-            {kpiSummary.coveredFys}
-          </div>
-        </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Max Sales Shortfall vs 3rd-Party</div>
-          <div
-            className={`mt-1 font-mono-num text-lg font-semibold ${
-              kpiSummary.maxShortfall ? 'text-rose-700' : 'text-slate-900'
-            }`}
-          >
-            {kpiSummary.maxShortfall ? `UGX ${formatUgx(kpiSummary.maxShortfall)}` : 'None flagged'}
-          </div>
-        </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Max Unsupported Purchases Gap</div>
-          <div
-            className={`mt-1 font-mono-num text-lg font-semibold ${
-              kpiSummary.maxUnsupported ? 'text-amber-700' : 'text-slate-900'
-            }`}
-          >
-            {kpiSummary.maxUnsupported
-              ? `UGX ${formatUgx(kpiSummary.maxUnsupported)}`
-              : 'None flagged'}
-          </div>
-        </div>
-      </div>
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-lg border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Evidence files added</div><div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{kpiSummary.datasetCount}</div><p className="mt-1 text-[11px] text-slate-500">Uploaded schedules and manual summaries.</p></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Financial years covered</div><div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{kpiSummary.coveredFys}</div><p className="mt-1 text-[11px] text-slate-500">Years represented by the evidence.</p></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Largest sales difference</div><div className={`mt-1 text-lg font-semibold tabular-nums ${kpiSummary.maxShortfall ? 'text-rose-700' : 'text-slate-900'}`}>{kpiSummary.maxShortfall ? 'UGX ' + formatUgx(kpiSummary.maxShortfall) : 'None identified'}</div><p className="mt-1 text-[11px] text-slate-500">Largest gap between declared sales and available third-party figures.</p></div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Largest expense evidence gap</div><div className={`mt-1 text-lg font-semibold tabular-nums ${kpiSummary.maxUnsupported ? 'text-amber-700' : 'text-slate-900'}`}>{kpiSummary.maxUnsupported ? 'UGX ' + formatUgx(kpiSummary.maxUnsupported) : 'None identified'}</div><p className="mt-1 text-[11px] text-slate-500">Expenses needing more supporting evidence.</p></div>
+      </section>
 
       {/* Ingestion Panel */}
       <div className="border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Upload External Declarations & Third-Party Schedules
+              Add evidence for examination
             </h3>
             <p className="text-xs text-slate-500">
-              Cross-verify Income Tax declarations against VAT, EFRIS, IFMIS, WHT, and PAYE records.
+              Compare the taxpayer’s declarations with independent records to identify differences that may need checking.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded border border-slate-200 bg-white p-0.5 text-xs">
@@ -319,7 +289,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Upload File (Excel / CSV / HTML)
+              Upload a file
             </button>
             <button
               type="button"
@@ -331,7 +301,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Manual Summary Entry
+              Enter totals manually
             </button>
           </div>
         </div>
@@ -339,62 +309,40 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         <div className="space-y-4 p-4">
           {/* Source Type Selector */}
           <div>
-            <div className="mb-2 text-xs font-medium text-slate-700">1. Select Data Source</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-              {SOURCE_ORDER.map((srcType) => {
-                const meta = EXTERNAL_SOURCE_CATALOG[srcType];
-                const active = selectedSourceType === srcType;
-                return (
-                  <button
-                    key={srcType}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSourceType(srcType);
-                      if (srcType === 'paye') setEntryTab('upload');
-                      if (activeSheet && mapping) {
-                        setMapping((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                grossUpWhtSalesAt6Pct:
-                                  srcType === 'wht_sales' && !prev.salesCol && Boolean(prev.taxCol),
-                              }
-                            : prev
-                        );
-                      }
-                    }}
-                    className={`border px-3 py-2 text-left text-xs transition-colors ${
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="font-semibold whitespace-nowrap truncate">{meta.shortLabel}</div>
-                    <div
-                      className={`mt-0.5 text-[10px] ${
-                        active ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {srcType === 'paye'
-                        ? 'Employment / PAYE'
-                        : meta.tracksSales && meta.tracksPurchases
-                        ? 'Sales & Purchases'
-                        : meta.tracksSales
-                        ? 'Sales Verification'
-                        : 'Purchases / Expenses'}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="mb-2 text-xs font-medium text-slate-700">Choose the type of evidence you want to add</div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <button type="button" onClick={() => setSelectedSourceType('vat_return')} className={`rounded-lg border p-4 text-left transition-colors ${selectedSourceType === 'vat_return' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                <div className="flex items-center justify-between"><span className="text-sm font-semibold text-slate-900">VAT returns</span>{selectedSourceType === 'vat_return' && <CheckCircle2 className="h-4 w-4 text-blue-700"/>}</div>
+                <p className="mt-1 text-xs text-slate-600">Declared sales, purchases and VAT by category.</p><span className="mt-3 inline-block text-xs font-medium text-blue-800">Upload VAT return →</span>
+              </button>
+              <div className={`rounded-lg border p-4 ${selectedSourceType === 'efris_sales' || selectedSourceType === 'efris_purchases' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white'}`}>
+                <div className="text-sm font-semibold text-slate-900">EFRIS invoices</div><p className="mt-1 text-xs text-slate-600">Invoices issued to customers or received from suppliers.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSelectedSourceType('efris_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Sales invoices issued</button>
+                  <button type="button" onClick={() => setSelectedSourceType('efris_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Purchase invoices received</button>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedSourceType('ifmis')} className={`rounded-lg border p-4 text-left transition-colors ${selectedSourceType === 'ifmis' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                <div className="flex items-center justify-between"><span className="text-sm font-semibold text-slate-900">IFMIS payments</span>{selectedSourceType === 'ifmis' && <CheckCircle2 className="h-4 w-4 text-blue-700"/>}</div>
+                <p className="mt-1 text-xs text-slate-600">Government payments made to the taxpayer.</p><span className="mt-3 inline-block text-xs font-medium text-blue-800">Upload payment schedule →</span>
+              </button>
+              <div className={`rounded-lg border p-4 ${selectedSourceType === 'wht_sales' || selectedSourceType === 'wht_purchases' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white'}`}>
+                <div className="text-sm font-semibold text-slate-900">Withholding tax (WHT)</div><p className="mt-1 text-xs text-slate-600">Tax withheld from payments to the taxpayer or from payments to suppliers.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSelectedSourceType('wht_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>WHT received</button>
+                  <button type="button" onClick={() => setSelectedSourceType('wht_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>WHT deducted from suppliers</button>
+                </div>
+              </div>
             </div>
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-slate-50 px-3 py-2"><p className="text-xs text-slate-600">Also available: PAYE payroll evidence.</p><button type="button" onClick={() => { setSelectedSourceType('paye'); setEntryTab('upload'); }} className="text-xs font-medium text-slate-700 underline">PAYE payroll</button></div>
             {selectedSourceType === 'paye' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-                <strong>PAYE examination caution:</strong> map employer TIN, employee TIN/name, gross emoluments, taxable pay, PAYE deducted and PAYE remitted separately. The application compares reported payroll totals and remittances; it does not recalculate statutory PAYE liability or infer employee tax bands, residence, benefits or reliefs.
+                <strong>PAYE note:</strong> the imported figures are reported payroll totals. The application checks payroll totals and remittances but does not calculate each employee’s statutory PAYE liability.
               </div>
             )}
             {selectedSourceType === 'vat_return' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-                <strong>VAT mapping caution:</strong> confirm the original report headers before importing. Map sales, purchases and tax amounts to their correct separate columns; do not treat VAT/tax columns as turnover or combine standard-rated, zero-rated and exempt categories without confirming the intended comparison basis. The resulting comparison is only as reliable as the selected mapping.
+                <strong>Check the VAT columns:</strong> standard-rated, zero-rated and exempt sales are different categories. Keep sales values separate from VAT amounts and purchase values. If the report headings are unclear, do not guess.
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
@@ -429,10 +377,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               >
                 <FileSpreadsheet className="h-7 w-7 text-slate-600" />
                 <div className="mt-2 text-xs font-semibold text-slate-900">
-                  Drop {activeMeta.label} (.xlsx, .xls, .csv, .html)
+                  Drop your {activeMeta.shortLabel} file here
                 </div>
                 <p className="mt-1 max-w-lg text-[11px] text-slate-500">
-                  Supports both monthly summary tables and line-by-line invoice/payment exports. Amounts are automatically aggregated by Financial Year.
+                  Excel, CSV and HTML files are supported. The application will try to identify the columns and reporting year.
                 </p>
                 <input
                   ref={fileInputRef}
@@ -450,7 +398,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   className="mt-3 inline-flex items-center gap-2 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  Select External File
+                  Choose file
                 </button>
               </div>
 
@@ -475,6 +423,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     </button>
                   </div>
 
+                  <details className="rounded-lg border border-slate-200 bg-white">
+                    <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-slate-800">Check or change how the file columns were identified</summary>
+                    <p className="px-3 pb-3 text-xs text-slate-600">The application has suggested a mapping. Open this section only if a total looks wrong or a column was not identified correctly.</p>
+                    <div className="border-t border-slate-200 p-3">
                   <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
                     {inspected.sheets.length > 1 && (
                       <div>
@@ -692,6 +644,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       />
                     </div>
                   </div>
+                    </div>
+                  </details>
 
                   {selectedSourceType === 'wht_sales' && !mapping.salesCol && mapping.taxCol && (
                     <label className="flex items-center gap-2 text-xs text-slate-800">
@@ -708,96 +662,48 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     </label>
                   )}
 
-                  {/* Aggregated Preview */}
-                  <div className="border border-slate-200 bg-white">
-                    <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                      Aggregated Summary Preview by Financial Year
-                    </div>
-                    {previewAggregated.length === 0 ? (
-                      <div className="p-3 text-xs text-amber-700">
-                        Select at least one relevant numeric column to preview totals.
-                      </div>
-                    ) : (
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                            <th className="px-3 py-1.5 font-semibold">Source</th>
-                            <th className="px-3 py-1.5 font-semibold">FY</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Sales / Receipts (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Purchases / Expenses (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Tax / WHT (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Rows</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {previewAggregated.map((rec) => (
-                            <tr key={rec.id}>
-                              <td className="px-3 py-1.5 font-medium text-slate-900">
-                                {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
-                              </td>
-                              <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.recordCount}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
+                  {/* Compact preview for sales / payment schedules */}
+                  {selectedSourceType !== 'vat_return' && selectedSourceType !== 'paye' && (
+                    <section className="space-y-3">
+                      <div><h4 className="text-sm font-semibold text-slate-900">Totals found in this file</h4><p className="mt-1 text-xs text-slate-600">Check the reporting year and amounts before adding this evidence to the examination.</p></div>
+                      {previewAggregated.length === 0 ? <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">No amounts were identified. Open “Check or change how the file columns were identified” and confirm the amount columns.</p> : (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {previewAggregated.map((rec) => {
+                            const meta = EXTERNAL_SOURCE_CATALOG[rec.sourceType];
+                            const amount = meta.tracksSales ? rec.salesAmount : rec.purchasesAmount;
+                            const amountLabel = rec.sourceType === 'ifmis' ? 'Government payments received' : rec.sourceType === 'efris_sales' ? 'Sales invoices issued' : rec.sourceType === 'efris_purchases' ? 'Supplier invoices received' : rec.sourceType === 'wht_sales' ? 'Supplies reported by customers' : 'Supplier payments';
+                            return <article key={rec.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                              <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-700">Financial year {rec.financialYear}</span><span className="text-[11px] text-slate-500">{rec.recordCount} rows</span></div>
+                              <div className="mt-3"><div className="text-[11px] text-slate-500">{amountLabel}</div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{amount == null ? 'Not mapped' : 'UGX ' + formatUgx(amount)}</div></div>
+                              {rec.taxAmount !== null && <div className="mt-2 border-t border-slate-100 pt-2"><div className="text-[11px] text-slate-500">{rec.sourceType.startsWith('wht') ? 'Tax withheld' : 'Tax / VAT amount'}</div><div className="text-sm font-semibold tabular-nums text-slate-800">UGX {formatUgx(rec.taxAmount)}</div></div>}
+                              <p className="mt-2 text-[10px] text-slate-500">{meta.description}</p>
+                            </article>;
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
 
                   {selectedSourceType === 'vat_return' && (
-                    <div className="border border-slate-200 bg-white">
-                      <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                        VAT category totals — kept separate
+                    <section className="space-y-3">
+                      <div><h4 className="text-sm font-semibold text-slate-900">VAT figures found in this file</h4><p className="mt-1 text-xs text-slate-600">Sales categories and purchase figures are shown separately. They are not added together because they represent different VAT treatments.</p></div>
+                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        {previewAggregated.map((rec) => {
+                          const vat = rec.vatBreakdown;
+                          const sales = [['Standard-rated sales', vat?.standardRatedSales], ['Zero-rated sales', vat?.zeroRatedSales], ['Exempt sales', vat?.exemptSales], ['Capital goods sold', vat?.capitalGoodsSales], ['Deemed sales / supplies', vat?.deemedSales], ['Output VAT charged', vat?.outputVat]] as const;
+                          const purchases = [['Local purchases', vat?.localPurchases], ['Imported purchases', vat?.importPurchases], ['Input VAT', vat?.inputVat], ['Imported services', vat?.importedServices]] as const;
+                          return <article key={rec.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2"><h5 className="font-semibold text-slate-900">Financial year {rec.financialYear}</h5><span className="text-xs text-slate-500">{rec.recordCount} rows</span></div>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                              <div><h6 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Sales reported</h6><dl className="space-y-2">{sales.map(([label,value]) => <div key={label} className="flex items-start justify-between gap-3 text-xs"><dt className="text-slate-600">{label}</dt><dd className="text-right font-semibold tabular-nums text-slate-900">{value == null ? 'Not mapped' : 'UGX ' + formatUgx(value)}</dd></div>)}</dl></div>
+                              <div><h6 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Purchases and tax</h6><dl className="space-y-2">{purchases.map(([label,value]) => <div key={label} className="flex items-start justify-between gap-3 text-xs"><dt className="text-slate-600">{label}</dt><dd className="text-right font-semibold tabular-nums text-slate-900">{value == null ? 'Not mapped' : 'UGX ' + formatUgx(value)}</dd></div>)}</dl></div>
+                            </div>
+                          </article>;
+                        })}
                       </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                              <th className="px-3 py-1.5">FY</th>
-                              <th className="px-3 py-1.5 text-right">Standard-rated</th>
-                              <th className="px-3 py-1.5 text-right">Zero-rated</th>
-                              <th className="px-3 py-1.5 text-right">Exempt</th>
-                              <th className="px-3 py-1.5 text-right">Capital goods sold</th>
-                              <th className="px-3 py-1.5 text-right">Output VAT</th>
-                              <th className="px-3 py-1.5 text-right">Local purchases</th>
-                              <th className="px-3 py-1.5 text-right">Imports</th>
-                              <th className="px-3 py-1.5 text-right">Input VAT</th>
-                              <th className="px-3 py-1.5 text-right">Imported services</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {previewAggregated.map((rec) => (
-                              <tr key={rec.id}>
-                                <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.standardRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.standardRatedSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.zeroRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.zeroRatedSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.exemptSales == null ? '—' : formatUgx(rec.vatBreakdown.exemptSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.capitalGoodsSales == null ? '—' : formatUgx(rec.vatBreakdown.capitalGoodsSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.outputVat == null ? '—' : formatUgx(rec.vatBreakdown.outputVat)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.localPurchases == null ? '—' : formatUgx(rec.vatBreakdown.localPurchases)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importPurchases == null ? '—' : formatUgx(rec.vatBreakdown.importPurchases)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.inputVat == null ? '—' : formatUgx(rec.vatBreakdown.inputVat)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importedServices == null ? '—' : formatUgx(rec.vatBreakdown.importedServices)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p className="px-3 py-2 text-[11px] text-slate-500">
-                        These figures are stored as separate VAT bases. No combined turnover or input-tax conclusion is generated until the source report's column structure and tax treatment are verified.
-                      </p>
-                    </div>
+                      <p className="text-[11px] text-slate-500">A figure marked “Not mapped” was not identified in the selected columns. Check the original VAT report before saving or relying on these figures.</p>
+                    </section>
                   )}
 
                   {selectedSourceType === 'paye' && (
@@ -838,7 +744,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Save External Dataset
+                      Add this evidence
                     </button>
                   </div>
                 </div>
@@ -865,7 +771,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <div>
                   <label className="block font-medium text-slate-700">
                     {selectedSourceType === 'ifmis'
-                      ? 'IFMIS Gross Payments (UGX)'
+                      ? 'Government Payments Received (UGX)'
                       : selectedSourceType === 'wht_sales'
                       ? 'WHT Gross Supplies (UGX)'
                       : `${activeMeta.shortLabel} Sales (UGX)`}
@@ -897,7 +803,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
               <div>
                 <label className="block font-medium text-slate-700">
-                  Tax / VAT / WHT Amount (UGX, Optional)
+                  Tax withheld / VAT amount (UGX, optional)
                 </label>
                 <input
                   type="text"
@@ -955,101 +861,43 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </div>
       </div>
 
-      {/* Sales & Claimed Expenses Variance Analysis Tables */}
+      {/* Plain-language examination results */}
       {sortedReturns.length > 0 && (
-        <div className="space-y-4">
+        <section className="space-y-4">
+          <div><h3 className="text-base font-semibold text-slate-900">What needs attention?</h3><p className="mt-1 text-xs text-slate-600">These checks compare the taxpayer’s return with the evidence uploaded above. A difference is a reason to review the records, not an automatic tax assessment.</p></div>
           {varianceByYear.map((yr) => {
             const ret = sortedReturns.find((r) => r.id === yr.returnId);
-            const days = ret
-              ? getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo)
-              : null;
+            const days = ret ? getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo) : null;
             const isShort = days !== null && days < 330;
-
-            return (
-              <div key={yr.returnId} className="border border-slate-200 bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-xs text-white">
-                  <div className="font-semibold">
-                    FY {yr.financialYear}
-                    {isShort ? ` (Short Period: ${days}d)` : ''} — Sales & Claimed Expenses Verification
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4 font-mono-num text-[11px] text-slate-300">
-                    <span>P&L Sales: UGX {formatUgx(yr.plSales)}</span>
-                    <span>P&L Purchases: UGX {formatUgx(yr.plPurchases)}</span>
-                    <span>
-                      P&L Purchases + Non-Staff Exp.: UGX {formatUgx(yr.plTotalClaimedOutgoings)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
-                        <th className="px-3 py-2 font-semibold">Verification Area</th>
-                        <th className="px-3 py-2 font-semibold">External Source</th>
-                        <th className="px-3 py-2 text-right font-semibold">Return Baseline (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">External Total (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">Variance (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">Var %</th>
-                        <th className="px-3 py-2 font-semibold">Status</th>
-                        <th className="px-3 py-2 font-semibold">Audit Finding</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {[...yr.salesRows, ...yr.expenseRows].map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-50/70">
-                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
-                            {row.domain}
-                          </td>
-                          <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                            {row.sourceLabel}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-800">
-                            {row.returnAmount !== null ? formatUgx(row.returnAmount) : 'N/A'}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-900 font-medium">
-                            {row.externalAmount !== null ? formatUgx(row.externalAmount) : 'Not uploaded'}
-                          </td>
-                          <td
-                            className={`px-3 py-2 text-right font-mono-num font-semibold ${
-                              row.status === 'FAILED'
-                                ? 'text-rose-700'
-                                : row.status === 'REVIEW'
-                                ? 'text-amber-700'
-                                : 'text-slate-800'
-                            }`}
-                          >
-                            {row.varianceAmount !== null ? formatSignedUgx(row.varianceAmount) : '—'}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-600">
-                            {row.variancePct !== null ? formatPercent(row.variancePct) : '—'}
-                          </td>
-                          <td className="px-3 py-2">{renderStatus(row.status)}</td>
-                          <td className="px-3 py-2 text-slate-700">{row.finding}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            const rows = [...yr.salesRows, ...yr.expenseRows];
+            return <div key={yr.returnId} className="rounded-lg border border-slate-200 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h4 className="text-sm font-semibold text-slate-900">Financial year {yr.financialYear}</h4><p className="mt-0.5 text-[11px] text-slate-500">{isShort ? 'Short reporting period (' + days + ' days)' : 'Return figures compared with uploaded evidence'}</p></div><div className="text-right text-[11px] text-slate-500">Sales in Income Tax return: <strong className="text-slate-800">UGX {formatUgx(yr.plSales)}</strong></div></div>
+              <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2">
+                {rows.map((row) => <article key={row.id} className="rounded-md border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{displayDomain(row.domain)}</div><h5 className="mt-1 text-sm font-semibold text-slate-900">{displaySourceLabel(row.sourceLabel)}</h5></div>{renderStatus(row.status)}</div>
+                  <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">In the tax return</div><div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.returnAmount == null ? 'Not available' : 'UGX ' + formatUgx(row.returnAmount)}</div></div><div className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">In the uploaded records</div><div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.externalAmount == null ? 'Not uploaded / not mapped' : 'UGX ' + formatUgx(row.externalAmount)}</div></div></div>
+                  {row.varianceAmount !== null && <div className="mt-2 flex items-center justify-between gap-2 text-xs"><span className="text-slate-500">Difference</span><strong className={row.status === 'FAILED' ? 'text-rose-700' : row.status === 'REVIEW' ? 'text-amber-700' : 'text-slate-800'}>{formatSignedUgx(row.varianceAmount)} UGX {row.variancePct !== null ? '(' + formatPercent(row.variancePct) + ')' : ''}</strong></div>}
+                  <p className="mt-3 border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-700">{displayFinding(row.finding)}</p>
+                </article>)}
               </div>
-            );
+            </div>;
           })}
-        </div>
+        </section>
       )}
 
       {/* Transaction-level EFRIS / WHT reconciliation */}
       {(transactionReconciliation.efrisCount > 0 || transactionReconciliation.whtCount > 0) && (
         <section className="border border-slate-200 bg-white">
           <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS sales vs WHT payments</h3>
-            <p className="mt-1 text-xs text-slate-600">Uses supplier/customer TINs, transaction dates and amount proximity. WHT return numbers are retained for traceability and are not treated as EFRIS invoice references.</p>
+            <h3 className="text-sm font-semibold text-slate-900">Check customer payments against EFRIS sales invoices</h3>
+            <p className="mt-1 text-xs text-slate-600">The application looks for an EFRIS invoice from the same customer near the payment date and for a similar amount. A suggested match still needs officer confirmation.</p>
           </div>
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
             {[
-              ['EFRIS invoices', transactionReconciliation.efrisCount],
-              ['WHT payments', transactionReconciliation.whtCount],
-              ['Potential matches', transactionReconciliation.matchedCount],
-              ['Unmatched WHT', transactionReconciliation.unmatchedCount],
+              ['EFRIS sales invoices', transactionReconciliation.efrisCount],
+              ['Customer payments with WHT', transactionReconciliation.whtCount],
+              ['Possible invoice matches', transactionReconciliation.matchedCount],
+              ['Payments needing checking', transactionReconciliation.unmatchedCount],
             ].map(([label, value]) => (
               <div key={label} className="bg-slate-50 p-3">
                 <div className="text-[11px] text-slate-500">{label}</div>
@@ -1061,7 +909,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <p className="mx-4 mb-3 border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">At least one imported dataset exceeded the 5,000 transaction-per-financial-year review limit. Some rows are retained only in the annual totals and are excluded from matching. Re-import by period or split the file to review all transactions.</p>
           )}
           {transactionReconciliation.rows.length > 0 ? (
-            <div className="overflow-x-auto">
+            <details className="border-t border-slate-200"><summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-700">View invoice-by-invoice matching details</summary><div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
                   {['WHT payment date', 'Supplier / taxpayer', 'Withholding agent', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Rate', 'Expected WHT (UGX)', 'WHT arithmetic check', 'Tax remitted (UGX)', 'EFRIS date / reference', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
@@ -1086,16 +934,16 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxRemitted !== null ? formatUgx(row.payment.taxRemitted) : '—'}</td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
-                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2">{row.status.startsWith('Possible match') ? 'Likely match — confirm' : row.status.startsWith('Possible – partial') ? 'Possible partial payment' : row.status.startsWith('Possible – multiple') ? 'May cover several invoices' : row.status.startsWith('Timing difference') ? 'Timing difference — check' : 'No invoice match found'}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
+            </div></details>
           ) : (
-            <p className="px-4 pb-4 text-xs text-slate-500">Import line-level EFRIS sales and WHT third-party schedules to view invoice/payment matches.</p>
+            <p className="px-4 pb-4 text-xs text-slate-500">Add line-by-line EFRIS sales invoices and customer WHT payment schedules to see whether payments relate to issued invoices.</p>
           )}
         </section>
       )}
@@ -1103,15 +951,15 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {(transactionReconciliation.efrisPurchaseCount > 0 || transactionReconciliation.whtPurchaseCount > 0) && (
         <section className="border border-slate-200 bg-white">
           <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Transaction-level EFRIS purchases vs WHT supplier payments</h3>
-            <p className="mt-1 text-xs text-slate-600">Checks whether supplier payments reported by the taxpayer or withholding agents can be associated with incoming EFRIS invoices. A match does not establish deductibility or entitlement to input VAT.</p>
+            <h3 className="text-sm font-semibold text-slate-900">Check supplier payments against EFRIS purchase invoices</h3>
+            <p className="mt-1 text-xs text-slate-600">The application looks for an incoming EFRIS invoice from the same supplier near the payment date. A match does not by itself prove that an expense is deductible or that input VAT can be claimed.</p>
           </div>
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
             {[
               ['EFRIS purchase invoices', transactionReconciliation.efrisPurchaseCount],
-              ['WHT supplier payments', transactionReconciliation.whtPurchaseCount],
-              ['Potential matches', transactionReconciliation.purchaseMatchedCount],
-              ['Unmatched payments', transactionReconciliation.purchaseUnmatchedCount],
+              ['Supplier payments with WHT', transactionReconciliation.whtPurchaseCount],
+              ['Possible invoice matches', transactionReconciliation.purchaseMatchedCount],
+              ['Payments needing checking', transactionReconciliation.purchaseUnmatchedCount],
             ].map(([label, value]) => (
               <div key={label} className="bg-slate-50 p-3">
                 <div className="text-[11px] text-slate-500">{label}</div>
@@ -1120,7 +968,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             ))}
           </div>
           {transactionReconciliation.purchaseRows.length > 0 ? (
-            <div className="overflow-x-auto">
+            <details className="border-t border-slate-200"><summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-700">View supplier invoice matching details</summary><div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
                   {['Payment date', 'Supplier / payee', 'Supplier TIN', 'Taxpayer / payer', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Expected WHT (UGX)', 'WHT arithmetic check', 'EFRIS date / FDN', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
@@ -1144,83 +992,31 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                         <div className="mt-0.5 text-[10px] text-slate-500">{whtValidation.note}</div>
                       </td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
-                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2">{row.status.startsWith('Possible match') ? 'Likely match — confirm' : row.status.startsWith('Possible – partial') ? 'Possible partial payment' : row.status.startsWith('Possible – multiple') ? 'May cover several invoices' : row.status.startsWith('Timing difference') ? 'Timing difference — check' : 'No invoice match found'}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
+            </div></details>
           ) : (
-            <p className="px-4 pb-4 text-xs text-slate-500">Import EFRIS purchases and WHT purchases/payments to view supplier-level matching.</p>
+            <p className="px-4 pb-4 text-xs text-slate-500">Add incoming EFRIS invoices and supplier WHT payment schedules to compare supplier invoices with payments.</p>
           )}
         </section>
       )}
 
-      {/* Uploaded Datasets Register */}
-      <div className="border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
-          Uploaded External & Third-Party Datasets ({externalRecords.length})
-        </div>
-        {externalRecords.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500">
-            No VAT, EFRIS, IFMIS, WHT, or PAYE files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to examine declarations against third-party evidence.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                  <th className="px-3 py-2 font-semibold">Source Type</th>
-                  <th className="px-3 py-2 font-semibold">FY</th>
-                  <th className="px-3 py-2 font-semibold">File / Entry</th>
-                  <th className="px-3 py-2 text-right font-semibold">Sales / Receipts (UGX)</th>
-                  <th className="px-3 py-2 text-right font-semibold">Purchases / Expenses (UGX)</th>
-                  <th className="px-3 py-2 text-right font-semibold">Tax / WHT (UGX)</th>
-                  <th className="px-3 py-2 font-semibold">Coverage</th>
-                  <th className="px-3 py-2 text-right font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {externalRecords.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                      {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
-                    </td>
-                    <td className="px-3 py-2 font-mono">{rec.financialYear}</td>
-                    <td className="px-3 py-2 text-slate-700">
-                      <div>{rec.fileName}</div>
-                      {rec.notes && <div className="text-[11px] text-slate-500">{rec.notes}</div>}
-                      {rec.transactionRowsTruncated && <div className="text-[11px] text-amber-700">Transaction review limited to 5,000 rows for this FY</div>}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-slate-600">{rec.periodCoverage}</td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteExternalRecord(rec.id)}
-                        className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Evidence added to this examination</h3><p className="mt-0.5 text-xs text-slate-500">Review the files already attached to this taxpayer.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{externalRecords.length} files / summaries</span></div>
+        {externalRecords.length === 0 ? <div className="p-6 text-center"><FileSpreadsheet className="mx-auto h-8 w-8 text-slate-300"/><p className="mt-2 text-sm font-medium text-slate-800">No evidence has been added yet</p><p className="mt-1 text-xs text-slate-500">Start by adding a VAT return, EFRIS report, IFMIS payment schedule or WHT report for {workspace.name}.</p></div> : (
+          <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2">
+            {externalRecords.map((rec) => <article key={rec.id} className="rounded-lg border border-slate-200 p-3">
+              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">{EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}</span><span className="text-xs font-semibold text-slate-700">FY {rec.financialYear}</span></div><h4 className="mt-2 break-words text-xs font-semibold text-slate-900">{rec.fileName}</h4><p className="mt-1 text-[11px] text-slate-500">{rec.periodCoverage} · {rec.recordCount} rows</p>{rec.notes && <p className="mt-1 text-[11px] text-slate-600">{rec.notes}</p>}{rec.transactionRowsTruncated && <p className="mt-1 text-[11px] text-amber-700">Detailed matching is limited to 5,000 rows for this financial year.</p>}</div><button type="button" onClick={() => onDeleteExternalRecord(rec.id)} className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700" aria-label={`Remove ${rec.fileName}`}><Trash2 className="h-3 w-3"/> Remove</button></div>
+              {rec.sourceType === 'vat_return' && rec.vatBreakdown ? <details className="mt-3 border-t border-slate-100 pt-2"><summary className="cursor-pointer text-[11px] font-semibold text-slate-600">View VAT category totals</summary><div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">{([['Standard-rated sales',rec.vatBreakdown.standardRatedSales],['Zero-rated sales',rec.vatBreakdown.zeroRatedSales],['Exempt sales',rec.vatBreakdown.exemptSales],['Capital goods sold',rec.vatBreakdown.capitalGoodsSales],['Output VAT',rec.vatBreakdown.outputVat],['Deemed sales',rec.vatBreakdown.deemedSales],['Local purchases',rec.vatBreakdown.localPurchases],['Imported purchases',rec.vatBreakdown.importPurchases],['Input VAT',rec.vatBreakdown.inputVat],['Imported services',rec.vatBreakdown.importedServices]] as const).map(([label,value]) => <div key={label} className="flex justify-between gap-2"><span className="text-slate-500">{label}</span><strong className="text-right tabular-nums text-slate-800">{value == null ? '—' : formatUgx(value)}</strong></div>)}</div></details> : rec.sourceType === 'paye' && rec.payeSummary ? <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px]"><div><span className="text-slate-500">Gross pay</span><strong className="block text-slate-800">{rec.payeSummary.grossEmoluments == null ? '—' : formatUgx(rec.payeSummary.grossEmoluments)}</strong></div><div><span className="text-slate-500">PAYE deducted</span><strong className="block text-slate-800">{rec.payeSummary.taxDeducted == null ? '—' : formatUgx(rec.payeSummary.taxDeducted)}</strong></div><div><span className="text-slate-500">PAYE remitted</span><strong className="block text-slate-800">{rec.payeSummary.taxRemitted == null ? '—' : formatUgx(rec.payeSummary.taxRemitted)}</strong></div><div><span className="text-slate-500">Employees / rows</span><strong className="block text-slate-800">{rec.payeSummary.employeeCount}</strong></div></div> : <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px] sm:grid-cols-3"><div><span className="text-slate-500">Sales / payments</span><strong className="block text-slate-800">{rec.salesAmount == null ? '—' : 'UGX ' + formatUgx(rec.salesAmount)}</strong></div><div><span className="text-slate-500">Purchases / expenses</span><strong className="block text-slate-800">{rec.purchasesAmount == null ? '—' : 'UGX ' + formatUgx(rec.purchasesAmount)}</strong></div><div><span className="text-slate-500">Tax deducted / charged</span><strong className="block text-slate-800">{rec.taxAmount == null ? '—' : 'UGX ' + formatUgx(rec.taxAmount)}</strong></div></div>}
+            </article>)}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };

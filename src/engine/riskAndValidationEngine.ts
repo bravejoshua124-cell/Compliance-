@@ -159,6 +159,8 @@ export interface ExternalYearVarianceSummary {
   plTotalClaimedOutgoings: number | null;
   salesRows: ExternalVarianceRow[];
   expenseRows: ExternalVarianceRow[];
+  /** Reserved for separately validated balance-sheet/tax evidence checks. */
+  balanceSheetAndTaxRows: ExternalVarianceRow[];
   maxSalesShortfall: number | null;
   maxUnsupportedPurchases: number | null;
 }
@@ -746,6 +748,7 @@ export function buildExternalVarianceAnalysis(
       plTotalClaimedOutgoings,
       salesRows,
       expenseRows,
+      balanceSheetAndTaxRows: [],
       maxSalesShortfall,
       maxUnsupportedPurchases,
     };

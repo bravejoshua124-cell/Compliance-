@@ -63,8 +63,10 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: 'Sales & Purchase Evidence Review' })).toBeVisible();
     await expect(page.getByText(/Missing evidence is not treated as zero/)).toBeVisible();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await expect(page.getByRole('heading', { name: 'Upload External Declarations & Third-Party Schedules' })).toBeVisible();
-    await expect(page.getByText(/VAT mapping caution/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add evidence for examination' })).toBeVisible();
+    await expect(page.getByText(/Check the VAT columns/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sales invoices issued' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'WHT received' })).toBeVisible();
   });
 
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
@@ -139,7 +141,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await page.getByRole('button', { name: 'PAYE Payroll' }).click();
-    await expect(page.getByText(/PAYE examination caution/)).toBeVisible();
+    await expect(page.getByText(/PAYE note/)).toBeVisible();
 
     const csv = [
       'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
@@ -151,11 +153,27 @@ test.describe('URA analysis application', () => {
       buffer: Buffer.from(csv),
     });
 
+    await page.getByText('Check or change how the file columns were identified').click();
     await expect(page.getByText('PAYE payroll fields')).toBeVisible();
     await expect(page.getByText('PAYE payroll totals — separate bases')).toBeVisible();
     await expect(page.getByText('4,500,000').first()).toBeVisible();
     await expect(page.getByText('4,200,000').first()).toBeVisible();
     await expect(page.getByText('850,000').first()).toBeVisible();
+  });
+
+
+  test('groups external evidence into VAT, EFRIS, IFMIS and WHT in plain language', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Upload third-party data' }).click();
+    await expect(page.getByRole('button', { name: 'VAT returns' })).toBeVisible();
+    await expect(page.getByText('EFRIS invoices')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'IFMIS payments' })).toBeVisible();
+    await expect(page.getByText('Withholding tax (WHT)')).toBeVisible();
+    await page.getByRole('button', { name: 'Purchase invoices received' }).click();
+    await expect(page.getByText(/Drop your EFRIS Purchases file here/)).toBeVisible();
+    await page.getByRole('button', { name: 'WHT deducted from suppliers' }).click();
+    await expect(page.getByText(/Drop your WHT Purchases file here/)).toBeVisible();
   });
 
 });
