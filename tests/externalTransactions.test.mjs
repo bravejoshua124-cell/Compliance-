@@ -589,7 +589,7 @@ test('EFRIS purchases import is restricted to the active taxpayer as buyer and r
     '2024/25,10/08/2024,1000358204,Example Taxpayer Ltd,FDN-1,1000000001,Supplier One,1000000,180000',
     '2024/25,11/08/2024,1000999999,Other Buyer Ltd,FDN-2,1000000002,Supplier Two,2000000,360000',
     '2024/25,12/08/2024,,Unknown Buyer,FDN-3,1000000003,Supplier Three,3000000,540000',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'efris-purchases.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, [], 'efris_purchases');
   const sheet = inspected.sheets[0];
@@ -612,7 +612,7 @@ test('VAT purchase comparison basis is local plus import purchases and excludes 
   const csv = [
     'Financial Year,Local Purchases,Import Purchases,Input VAT',
     '2024/25,120000000,30000000,27000000',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'vat-purchases.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, [], 'vat_return');
   const sheet = inspected.sheets[0];
