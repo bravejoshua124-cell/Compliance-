@@ -158,4 +158,17 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: 'Imported sales evidence' })).toBeVisible();
   });
 
+
+  test('opens the EFRIS-led purchases reconciliation workspace', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Data & Evidence', exact: true }).click();
+    await page.getByRole('button', { name: 'Purchases Reconciliation' }).click();
+    await expect(page.getByRole('heading', { name: 'Purchases reconciliation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Annual purchases comparison' })).toBeVisible();
+    await expect(page.getByText('EFRIS purchases (evidence base)')).toBeVisible();
+    await expect(page.getByText('VAT declared purchases')).toBeVisible();
+    await expect(page.getByText('Income Tax declared purchases')).toBeVisible();
+    await expect(page.getByText(/EFRIS incoming invoices are the starting evidence population/)).toBeVisible();
+  });
+
 });
