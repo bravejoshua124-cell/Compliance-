@@ -57,10 +57,10 @@ function build(rows) {
 
 test('VAT importer retains distinct monthly periods, category bases and source row traceability', () => {
   const record = build([
-    { ...base, 'Month-Year': 'Jul-2024' },
-    { ...base, 'Month-Year': 'Aug-2024', 'Standard Rated VAT Charged Amount': 150000 },
+    { ...base, 'Month-Year': '2024-07' },
+    { ...base, 'Month-Year': '2024-08', 'Standard Rated VAT Charged Amount': 150000 },
   ]);
-  assert.equal(record.salesAmount, 310000);
+  assert.equal(record.salesAmount, 360000);
   assert.equal(record.vatPeriods.length, 2);
   assert.deepEqual(record.vatPeriods.map((period) => period.periodKey), ['2024-07', '2024-08']);
   assert.deepEqual(record.vatPeriods.map((period) => period.salesAmount), [155000, 205000]);
