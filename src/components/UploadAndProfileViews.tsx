@@ -25,7 +25,6 @@ interface UploadReturnsViewProps {
   onReturnsParsed: (returns: ParsedReturn[]) => void;
   onLoadSampleReturns: () => Promise<void>;
   activeWorkspace: TaxpayerWorkspace | null;
-  onOpenExternalUpload?: () => void;
   sortedReturns: ParsedReturn[];
   externalRecords: ExternalSummaryRecord[];
   onAddExternalRecords: (records: ExternalSummaryRecord[]) => void;
@@ -36,7 +35,6 @@ export const UploadReturnsView: React.FC<UploadReturnsViewProps> = ({
   onReturnsParsed,
   onLoadSampleReturns,
   activeWorkspace,
-  onOpenExternalUpload,
   sortedReturns,
   externalRecords,
   onAddExternalRecords,
