@@ -781,7 +781,7 @@ export function buildExternalRecordsFromSheet(params: {
       });
     }
 
-    if (grp.transactions.length < 5000) {
+    if (sourceType !== 'vat_return' && grp.transactions.length < 5000) {
       const sourceAmount = sourceType === 'wht_sales' || sourceType === 'ifmis'
         ? computedSales
         : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
@@ -822,7 +822,7 @@ export function buildExternalRecordsFromSheet(params: {
         sourceFile: fileName,
         sourceRow: rowIndex + 2,
       });
-    } else {
+    } else if (sourceType !== 'vat_return') {
       grp.transactionsTruncated = true;
     }
   }
