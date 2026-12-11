@@ -241,7 +241,7 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (hasWhtSource) {
     return /purchase|payables|supplier\s*payments/i.test(fileName) ? 'wht_purchases' : 'wht_sales';
   }
-  if (/paye|pay\\s*as\\s*you\\s*earn|payroll/i.test(combined) && /employee|gross\\s*pay|emoluments|taxable\\s*pay/i.test(combined)) {
+  if (/paye|pay\s*as\s*you\s*earn|payroll/i.test(combined) && /employee|gross\s*pay|emoluments|taxable\s*pay/i.test(combined)) {
     return 'paye';
   }
   if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
@@ -340,7 +340,7 @@ function suggestMappingForHeaders(
     /\bvat\b/i,
   ]);
   const counterpartyCol = sourceType === 'paye'
-    ? findBestHeaderCol(headers, [/employee\\s*name/i, /^employee$/i, /staff\\s*name/i])
+    ? findBestHeaderCol(headers, [/employee\s*name/i, /^employee$/i, /staff\s*name/i])
     : sourceType === 'wht_sales'
     ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i, /tax\s*payer\s*name/i, /withholding\s*agent/i])
     : sourceType === 'wht_purchases'
@@ -354,7 +354,7 @@ function suggestMappingForHeaders(
     /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no/i,
   ]);
   const taxpayerTinCol = sourceType === 'paye'
-    ? findBestHeaderCol(headers, [/employer\\s*tin/i, /employer\\s*identification\\s*number/i, /taxpayer\\s*tin/i])
+    ? findBestHeaderCol(headers, [/employer\s*tin/i, /employer\s*identification\s*number/i, /taxpayer\s*tin/i])
     : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
     : sourceType === 'efris_purchases'
@@ -365,7 +365,7 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
   const taxpayerNameCol = sourceType === 'paye'
-    ? findBestHeaderCol(headers, [/employer\\s*name/i, /employer\\s*legal\\s*name/i])
+    ? findBestHeaderCol(headers, [/employer\s*name/i, /employer\s*legal\s*name/i])
     : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/^legal\s*name$/i, /seller\s*name/i])
     : sourceType === 'efris_purchases'
@@ -376,7 +376,7 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*name|supplier\s*name|seller\s*name/i]);
   const counterpartyTinCol = sourceType === 'paye'
-    ? findBestHeaderCol(headers, [/employee\\s*tin/i, /employee\\s*identification\\s*number/i, /employee\\s*nin/i])
+    ? findBestHeaderCol(headers, [/employee\s*tin/i, /employee\s*identification\s*number/i, /employee\s*nin/i])
     : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'efris_purchases'
@@ -388,8 +388,8 @@ function suggestMappingForHeaders(
     : findBestHeaderCol(headers, [/counterparty\s*tin|buyer\s*tin|supplier\s*tin/i]);
   const taxRateCol = findBestHeaderCol(headers, [/^tax\s*rate$/i, /wht\s*rate/i, /withholding\s*rate/i]);
   const taxRemittedCol = findBestHeaderCol(headers, [/tax\s*remitted/i, /amount\s*remitted/i]);
-  const payeGrossPayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/gross\\s*emoluments/i, /gross\\s*pay/i, /total\\s*emoluments/i]) : '';
-  const payeTaxablePayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/taxable\\s*pay/i, /chargeable\\s*pay/i]) : '';
+  const payeGrossPayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/gross\s*emoluments/i, /gross\s*pay/i, /total\s*emoluments/i]) : '';
+  const payeTaxablePayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/taxable\s*pay/i, /chargeable\s*pay/i]) : '';
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
 
