@@ -61,10 +61,11 @@ test.describe('URA analysis application', () => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '1. Upload EFRIS issued-sales report' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
-    await expect(page.getByText(/currently performs this comparison only/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IT, VAT and EFRIS sales reconciliation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Annual sales comparison' })).toBeVisible();
+    await expect(page.getByText('VAT declared sales')).toBeVisible();
+    await expect(page.getByText('IT less VAT')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Upload supporting sales evidence' })).toHaveCount(0);
   });
 
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
@@ -134,18 +135,19 @@ test.describe('URA analysis application', () => {
   });
 
 
-  test('imports synthetic EFRIS sales and shows only the IT vs EFRIS comparison', async ({ page }) => {
+  test('imports synthetic EFRIS sales in the Upload Returns workspace', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
+    await page.getByRole('button', { name: 'Upload Returns', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Upload supporting sales evidence' })).toBeVisible();
     const taxpayerTin = (await page.locator('div.font-mono').first().innerText()).trim();
     await page.getByRole('button', { name: 'Choose EFRIS sales file' }).click();
     const csv = [
       'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx',
       `2024/25,05/11/2024,${taxpayerTin},DUCTUS PHARMACEUTICALS LIMITED,1000211109,UNHCR,FDN-001,100000000,0,100000000,18000000`,
     ].join('\n');
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('section').filter({ hasText: 'Upload supporting sales' }).locator('input[type="file"]').setInputFiles({
       name: 'efris-sales-extract.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(csv),
@@ -153,10 +155,7 @@ test.describe('URA analysis application', () => {
     await expect(page.getByText('Import preview')).toBeVisible();
     await expect(page.getByText('100,000,000').first()).toBeVisible();
     await page.getByRole('button', { name: 'Import matched EFRIS sales' }).click();
-    await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
-    await expect(page.getByText(/Income Tax declared sales/).first()).toBeVisible();
-    await expect(page.getByText(/EFRIS sales invoices/).first()).toBeVisible();
-    await expect(page.getByText(/This is an examination indicator, not an assessment/).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Imported sales evidence' })).toBeVisible();
   });
 
 });

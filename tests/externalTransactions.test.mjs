@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import * as XLSX from 'xlsx';
 import assert from 'node:assert/strict';
 import { buildExternalRecordsFromSheet, inspectExternalFile } from '../src/engine/externalDataParser.ts';
 import { assessWhtTaxCalculation, buildExternalTransactionReconciliation } from '../src/engine/riskAndValidationEngine.ts';
@@ -463,4 +464,85 @@ test('EFRIS sales rows with missing or non-matching Seller TIN are not imported'
     activeTaxpayerTin: '1000358204',
   });
   assert.equal(records.length, 0);
+});
+
+
+test('URA VAT periodwise workbook aggregates VAT sales by financial year and validates report TIN', async () => {
+  const workbook = XLSX.utils.book_new();
+  const grid = [
+    ['Periodwise Summary of Sales and Purchase declared in VAT'],
+    ['', 'Details: Sales TIN of Taxpayer: 1000358204 Return Period From Month: July Return Period From Year: 2024 Return Period To Month: June Return Period To Year: 2025'],
+    [],
+    [],
+    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
+    ['', '', '', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', 'Amount'],
+    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', ''],
+    [1, 'June 2025', '80010000463452', 0, 0, 0, 3823059955, 688150791, 0, 0, 1000000, 180000, 0, 0, 2000000],
+    [2, 'March 2025', '80010000463452', 0, 0, 0, 93257927, 16786426, 0, 0, 0, 0, 0, 0, 0],
+    [3, 'May 2025', '80010000463452', 0, 0, 0, 274844286, 49471971, 0, 0, 0, 0, 0, 0, 0],
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(grid), 'Sheet1');
+  const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+  const file = new File([buffer], 'vat-periodwise-summary.xlsx');
+  const inspected = await inspectExternalFile(file, [], 'vat_return');
+  assert.equal(inspected.sheets.length, 1);
+  const sheet = inspected.sheets[0];
+  assert.equal(sheet.reportTaxpayerTin, '1000358204');
+  assert.equal(sheet.suggestedMapping.vatZeroRatedLocalSalesCol, 'Zero Rated Sales Local');
+  assert.equal(sheet.suggestedMapping.vatZeroRatedExportSalesCol, 'Zero Rated Sales Exports');
+  assert.equal(sheet.suggestedMapping.vatStandardRatedChargedSalesCol, 'Standard Rated Sales VAT Charged Amount');
+  assert.equal(sheet.suggestedMapping.vatStandardRatedDeemedSalesCol, 'Standard Rated Sales VAT Deemed Amount');
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet,
+    mapping: sheet.suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].financialYear, '2024/25');
+  assert.equal(records[0].salesAmount, 4191162168);
+  assert.equal(records[0].vatBreakdown?.standardRatedSales, 4191162168);
+  assert.equal(records[0].vatBreakdown?.outputVat, 754409188);
+  assert.equal(records[0].vatBreakdown?.capitalGoodsSales, 1000000);
+  assert.equal(records[0].vatBreakdown?.importedServices, 2000000);
+
+  const mismatch = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet,
+    mapping: sheet.suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000000000',
+  });
+  assert.equal(mismatch.length, 0);
+});
+
+test('VAT sales are incomplete when a required monthly sales category is blank', async () => {
+  const workbook = XLSX.utils.book_new();
+  const grid = [
+    ['Periodwise Summary of Sales and Purchase declared in VAT'],
+    ['', 'Details: Sales TIN of Taxpayer: 1000358204'],
+    [],
+    [],
+    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
+    ['', '', '', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', 'Amount'],
+    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', ''],
+    [1, 'June 2025', '80010000463452', 0, '', 0, 3823059955, 688150791, 0, 0, 0, 0, 0, 0, 0],
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(grid), 'Sheet1');
+  const file = new File([XLSX.write(workbook, { type: 'array', bookType: 'xlsx' })], 'vat-incomplete.xlsx');
+  const inspected = await inspectExternalFile(file, [], 'vat_return');
+  const sheet = inspected.sheets[0];
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet,
+    mapping: sheet.suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].salesAmount, null);
 });

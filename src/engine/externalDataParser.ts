@@ -92,6 +92,14 @@ export interface ColumnMappingConfig {
   returnNumberCol: string;
   grossUpWhtSalesAt6Pct: boolean;
   vatStandardRatedSalesCol?: string;
+  vatZeroRatedLocalSalesCol?: string;
+  vatZeroRatedExportSalesCol?: string;
+  vatStandardRatedChargedSalesCol?: string;
+  vatStandardRatedDeemedSalesCol?: string;
+  vatStandardRatedChargedTaxCol?: string;
+  vatStandardRatedDeemedTaxCol?: string;
+  vatCapitalGoodsChargedSalesCol?: string;
+  vatCapitalGoodsDeemedSalesCol?: string;
   vatZeroRatedSalesCol?: string;
   vatExemptSalesCol?: string;
   vatCapitalGoodsSalesCol?: string;
@@ -111,6 +119,7 @@ export interface InspectedExternalSheet {
   rows: Array<Record<string, unknown>>;
   suggestedMapping: ColumnMappingConfig;
   detectedFys: string[];
+  reportTaxpayerTin?: string;
 }
 
 export interface InspectedExternalFile {
@@ -420,7 +429,15 @@ function suggestMappingForHeaders(
     descriptionCol,
     returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
-    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated[\s_-]*sales/i, /standard[\s_-]*rated.*amount/i]) : '',
+    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/^standard[\s_-]*rated[\s_-]*sales$/i, /standard[\s_-]*rated[\s_-]*sales.*amount/i]) : '',
+    vatZeroRatedLocalSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales.*local/i]) : '',
+    vatZeroRatedExportSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales.*export/i]) : '',
+    vatStandardRatedChargedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated.*vat[\s_-]*charged.*amount/i]) : '',
+    vatStandardRatedDeemedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated.*vat[\s_-]*deemed.*amount/i]) : '',
+    vatStandardRatedChargedTaxCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated.*vat[\s_-]*charged.*tax/i]) : '',
+    vatStandardRatedDeemedTaxCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated.*vat[\s_-]*deemed.*tax/i]) : '',
+    vatCapitalGoodsChargedSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\s_-]*goods.*vat[\s_-]*charged.*amount/i]) : '',
+    vatCapitalGoodsDeemedSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\s_-]*goods.*vat[\s_-]*deemed.*amount/i]) : '',
     vatZeroRatedSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales/i, /zero[\s_-]*rated.*amount/i]) : '',
     vatExemptSalesCol: isVat ? findBestHeaderCol(headers, [/exempt.*sales/i, /exempt.*local/i]) : '',
     vatCapitalGoodsSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\s_-]*goods.*sold/i, /capital[\s_-]*goods[\s_-]*sales/i]) : '',
@@ -440,6 +457,51 @@ export function suggestExternalColumnMapping(
   sourceType: ExternalSourceType
 ): ColumnMappingConfig {
   return suggestMappingForHeaders(headers, sourceType);
+}
+
+function buildPeriodwiseVatRows(grid: unknown[][]): { headers: string[]; rows: Array<Record<string, unknown>>; reportTaxpayerTin?: string } | null {
+  const monthHeaderIndex = grid.findIndex((row) =>
+    row.some((cell) => /month[- ]year/i.test(String(cell ?? '')))
+  );
+  if (monthHeaderIndex < 2) return null;
+  const hasSerialHeader = grid.slice(0, monthHeaderIndex + 1).some((row) =>
+    row.some((cell) => /sr\.?\s*no/i.test(String(cell ?? '')))
+  );
+  if (!hasSerialHeader) return null;
+  let headerIndex = monthHeaderIndex;
+  for (let r = monthHeaderIndex + 1; r < Math.min(grid.length, monthHeaderIndex + 3); r++) {
+    const rowText = (grid[r] || []).map((cell) => String(cell ?? '')).join(' ');
+    if (/amount/i.test(rowText) && /tax/i.test(rowText)) headerIndex = r;
+  }
+  const metadataText = grid.slice(0, monthHeaderIndex).flat().map((v) => String(v ?? '')).join(' ');
+  const tinMatch = metadataText.match(/TIN\s*of\s*Taxpayer\s*[:\-]?\s*(\d{8,12})/i);
+  const headerRows = grid.slice(Math.max(0, headerIndex - 2), headerIndex + 1);
+  const width = Math.max(...headerRows.map((row) => row.length));
+  const parentLabels = headerRows.map(() => '');
+  const headers: string[] = [];
+  for (let c = 0; c < width; c++) {
+    const parts: string[] = [];
+    for (let r = 0; r < headerRows.length; r++) {
+      const value = normalizeHeader(headerRows[r][c]);
+      if (value) {
+        if (!/amount|tax|local|exports?|number|month-year/i.test(value)) parentLabels[r] = value;
+        parts.push(value);
+      } else if (parentLabels[r]) {
+        parts.push(parentLabels[r]);
+      }
+    }
+    headers.push([...new Set(parts)].join(' ').replace(/\s+/g, ' ').trim() || `Column_${c + 1}`);
+  }
+  const rows: Array<Record<string, unknown>> = [];
+  for (let r = headerIndex + 1; r < grid.length; r++) {
+    const values = grid[r] || [];
+    if (!values.some((value) => String(value ?? '').trim() !== '')) continue;
+    if (!parseFlexibleDateToDmy(values[1])) continue;
+    const obj: Record<string, unknown> = {};
+    headers.forEach((header, c) => { obj[header] = values[c] ?? ''; });
+    rows.push(obj);
+  }
+  return rows.length ? { headers, rows, reportTaxpayerTin: tinMatch?.[1] } : null;
 }
 
 function buildRowsFrom2DGrid(grid: unknown[][]): {
@@ -635,7 +697,10 @@ export async function inspectExternalFile(
     if (!ws) continue;
     const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
     if (grid.length < 2) continue;
-    const { headers, rows } = buildRowsFrom2DGrid(grid);
+    const periodwiseVat = buildPeriodwiseVatRows(grid);
+    const standardRows = periodwiseVat ? null : buildRowsFrom2DGrid(grid);
+    const headers = periodwiseVat?.headers ?? standardRows!.headers;
+    const rows = periodwiseVat?.rows ?? standardRows!.rows;
     if (rows.length === 0) continue;
 
     const inferredType =
@@ -661,6 +726,7 @@ export async function inspectExternalFile(
       rows,
       suggestedMapping: mapping,
       detectedFys: Array.from(fySet),
+      reportTaxpayerTin: periodwiseVat?.reportTaxpayerTin,
     });
   }
 
@@ -724,11 +790,17 @@ export function buildExternalRecordsFromSheet(params: {
       transactions: import('../types/ura').ExternalTransactionRecord[];
       transactionsTruncated: boolean;
       vatBreakdown: import('../types/ura').VatReturnBreakdown;
+      vatSalesComplete: boolean;
       payeSummary: import('../types/ura').PayeSummaryBreakdown;
     }
   >();
 
   const activeTin = normalizeTinForMatch(activeTaxpayerTin);
+  if (sourceType === 'vat_return' && sheet.reportTaxpayerTin && activeTin &&
+    normalizeTinForMatch(sheet.reportTaxpayerTin) !== activeTin) {
+    return [];
+  }
+
   const workspaceTins = new Set(
     (activeTin ? [activeTin] : workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin))).filter(Boolean)
   );
@@ -759,13 +831,23 @@ export function buildExternalRecordsFromSheet(params: {
     const salesRaw = mapping.salesCol ? toNumber(row[mapping.salesCol]) : null;
     const purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
     const taxRaw = mapping.taxCol ? toNumber(row[mapping.taxCol]) : null;
+    const vatChargedSales = mapping.vatStandardRatedChargedSalesCol ? toNumber(row[mapping.vatStandardRatedChargedSalesCol]) : null;
+    const vatDeemedSales = mapping.vatStandardRatedDeemedSalesCol ? toNumber(row[mapping.vatStandardRatedDeemedSalesCol]) : null;
     const vatColumns = {
-      standardRatedSales: mapping.vatStandardRatedSalesCol ? toNumber(row[mapping.vatStandardRatedSalesCol]) : null,
-      zeroRatedSales: mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
+      standardRatedSales: vatChargedSales !== null
+        ? vatChargedSales
+        : mapping.vatStandardRatedSalesCol ? toNumber(row[mapping.vatStandardRatedSalesCol]) : null,
+      zeroRatedSales: mapping.vatZeroRatedLocalSalesCol && mapping.vatZeroRatedExportSalesCol
+        ? (() => { const local = toNumber(row[mapping.vatZeroRatedLocalSalesCol]); const exports = toNumber(row[mapping.vatZeroRatedExportSalesCol]); return local !== null && exports !== null ? local + exports : null; })()
+        : mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
       exemptSales: mapping.vatExemptSalesCol ? toNumber(row[mapping.vatExemptSalesCol]) : null,
-      capitalGoodsSales: mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
-      outputVat: mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
-      deemedSales: mapping.vatDeemedSalesCol ? toNumber(row[mapping.vatDeemedSalesCol]) : null,
+      capitalGoodsSales: mapping.vatCapitalGoodsChargedSalesCol && mapping.vatCapitalGoodsDeemedSalesCol
+        ? (() => { const charged = toNumber(row[mapping.vatCapitalGoodsChargedSalesCol]); const deemed = toNumber(row[mapping.vatCapitalGoodsDeemedSalesCol]); return charged !== null && deemed !== null ? charged + deemed : null; })()
+        : mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
+      outputVat: mapping.vatStandardRatedChargedTaxCol && mapping.vatStandardRatedDeemedTaxCol
+        ? (() => { const charged = toNumber(row[mapping.vatStandardRatedChargedTaxCol]); const deemed = toNumber(row[mapping.vatStandardRatedDeemedTaxCol]); return charged !== null && deemed !== null ? charged + deemed : null; })()
+        : mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
+      deemedSales: vatDeemedSales,
       localPurchases: mapping.vatLocalPurchasesCol ? toNumber(row[mapping.vatLocalPurchasesCol]) : null,
       importPurchases: mapping.vatImportPurchasesCol ? toNumber(row[mapping.vatImportPurchasesCol]) : null,
       inputVat: mapping.vatInputTaxCol ? toNumber(row[mapping.vatInputTaxCol]) : null,
@@ -777,7 +859,18 @@ export function buildExternalRecordsFromSheet(params: {
     const payeRemitted = sourceType === 'paye' && mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
     const hasPayeValues = sourceType === 'paye' && [payeGross, payeTaxable, taxRaw, payeRemitted].some((value) => value !== null);
 
-    const computedSales =
+    const vatRequiredValues = [
+      mapping.vatZeroRatedLocalSalesCol ? toNumber(row[mapping.vatZeroRatedLocalSalesCol]) : null,
+      mapping.vatZeroRatedExportSalesCol ? toNumber(row[mapping.vatZeroRatedExportSalesCol]) : null,
+      mapping.vatExemptSalesCol ? toNumber(row[mapping.vatExemptSalesCol]) : null,
+      mapping.vatStandardRatedChargedSalesCol ? toNumber(row[mapping.vatStandardRatedChargedSalesCol]) : null,
+      mapping.vatStandardRatedDeemedSalesCol ? toNumber(row[mapping.vatStandardRatedDeemedSalesCol]) : null,
+    ];
+    const vatComparableSales = sourceType === 'vat_return' &&
+      vatRequiredValues.every((value) => value !== null)
+      ? vatRequiredValues.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+      : null;
+    const computedSales = sourceType === 'vat_return' ? vatComparableSales :
       salesRaw !== null
         ? salesRaw
         : mapping.grossUpWhtSalesAt6Pct && taxRaw !== null
@@ -785,7 +878,8 @@ export function buildExternalRecordsFromSheet(params: {
         : null;
 
     // Skip rows with no monetary data at all
-    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues && !hasPayeValues) continue;
+    const isVatPeriodRow = sourceType === 'vat_return' && Boolean(mapping.fyCol && String(row[mapping.fyCol] ?? '').trim());
+    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues && !hasPayeValues && !isVatPeriodRow) continue;
 
     let grp = grouped.get(fy);
     if (!grp) {
@@ -806,6 +900,7 @@ export function buildExternalRecordsFromSheet(params: {
           capitalGoodsSales: null, outputVat: null, deemedSales: null,
           localPurchases: null, importPurchases: null, inputVat: null, importedServices: null,
         },
+        vatSalesComplete: true,
         payeSummary: { grossEmoluments: null, taxablePay: null, taxDeducted: null, taxRemitted: null, employeeCount: 0 },
       };
       grouped.set(fy, grp);
@@ -814,6 +909,8 @@ export function buildExternalRecordsFromSheet(params: {
     if (computedSales !== null) {
       grp.salesSum += computedSales;
       grp.hasSales = true;
+    } else if (sourceType === 'vat_return' && isVatPeriodRow) {
+      grp.vatSalesComplete = false;
     }
     if (purchRaw !== null) {
       grp.purchasesSum += purchRaw;
@@ -1036,7 +1133,7 @@ export function buildExternalRecordsFromSheet(params: {
       fileName,
       uploadedAt: nowIso,
       entryMode: 'file_upload',
-      salesAmount: g.hasSales ? Number(g.salesSum.toFixed(2)) : null,
+      salesAmount: g.hasSales && (sourceType !== 'vat_return' || g.vatSalesComplete) ? Number(g.salesSum.toFixed(2)) : null,
       purchasesAmount: g.hasPurchases ? Number(g.purchasesSum.toFixed(2)) : null,
       taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
       recordCount: g.count,
