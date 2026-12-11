@@ -250,7 +250,7 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
     return 'ifmis';
   }
-  if (/efris|fiscal|fisical|fdn|device\\s*no|invoice\\s*kind/i.test(combined)) {
+  if (/efris|fiscal|fisical|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
     if (/purchas|supplier|vendor|buyer\s*tin|input|expense/i.test(combined) && !/sales|output|turnover/i.test(combined)) {
       return 'efris_purchases';
     }
