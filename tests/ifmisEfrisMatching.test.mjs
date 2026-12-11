@@ -59,6 +59,28 @@ test('does not infer a VAT rate when the EFRIS VAT amount is unavailable', () =>
 
 test('does not fallback-match IFMIS payments without an FDN', () => {
   const result = buildIfmisEfrisReconciliation(records(txn({ ifmisFdn: '' }), invoice()));
-  assert.equal(result.rows[0].status, 'No FDN – unable to verify');
+  assert.equal(result.rows[0].status, 'No FDN – potential un-fiscalised payment');
   assert.equal(result.rows[0].invoice, null);
+  assert.equal(result.rows[0].potentialUndeclaredSales, true);
+  assert.equal(result.rows[0].potentialSalesAmountInclusive, 1180000);
+  assert.equal(result.potentialUndeclaredCount, 1);
+});
+
+test('flags an FDN that cannot be found in the uploaded EFRIS extract', () => {
+  const result = buildIfmisEfrisReconciliation(records(txn({ ifmisFdn: 'FDN-MISSING' }), invoice()));
+  assert.equal(result.rows[0].potentialUndeclaredSales, true);
+  assert.equal(result.rows[0].potentialSalesAmountInclusive, 1180000);
+  assert.equal(result.potentialUndeclaredAmountInclusive, 1180000);
+});
+
+test('flags a linked FDN where the IFMIS paying entity is not shown as EFRIS buyer', () => {
+  const result = buildIfmisEfrisReconciliation(records(txn({ ifmisBuyerTin: '1000000999' }), invoice()));
+  assert.equal(result.rows[0].potentialUndeclaredSales, true);
+  assert.equal(result.rows[0].potentialSalesAmountInclusive, 1180000);
+});
+
+test('does not flag a verified FDN and payer match as potentially undeclared', () => {
+  const result = buildIfmisEfrisReconciliation(records(txn(), invoice()));
+  assert.equal(result.rows[0].potentialUndeclaredSales, false);
+  assert.equal(result.potentialUndeclaredCount, 0);
 });
