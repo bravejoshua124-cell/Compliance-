@@ -241,6 +241,22 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     return <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${tone}`}><Icon className="h-3.5 w-3.5 shrink-0" />{label}</span>;
   };
 
+  const displayDomain = (domain: string) =>
+    domain === 'Sales Verification' ? 'Sales checks' :
+    domain === 'Purchases & Expenses Verification' ? 'Purchases and expense checks' :
+    domain === 'Employment Tax Verification' ? 'Payroll checks' :
+    domain === 'Tax Credits Verification' ? 'Tax credit checks' : domain;
+  const displaySourceLabel = (label: string) =>
+    label === 'VAT Return Sales' ? 'VAT sales reported' :
+    label === 'EFRIS Issued Sales' ? 'EFRIS sales invoices' :
+    label === 'IFMIS Govt Payments' ? 'Government payments (IFMIS)' :
+    label === 'WHT 3rd-Party Sales' ? 'Customer payments reported under WHT' :
+    label === 'VAT Return Purchases' ? 'VAT purchases reported' :
+    label === 'EFRIS Purchases' ? 'EFRIS supplier invoices' :
+    label === 'PAYE Gross Emoluments' ? 'Payroll gross pay' :
+    label === 'PAYE Tax Remitted' ? 'PAYE payments made' : label;
+  const displayFinding = (finding: string) =>
+    finding.replaceAll('P&L', 'Income Tax return').replaceAll('3rd-Party', 'third-party');
   const activeMeta = EXTERNAL_SOURCE_CATALOG[selectedSourceType];
 
   return (
@@ -855,13 +871,13 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             const isShort = days !== null && days < 330;
             const rows = [...yr.salesRows, ...yr.expenseRows];
             return <div key={yr.returnId} className="rounded-lg border border-slate-200 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h4 className="text-sm font-semibold text-slate-900">Financial year {yr.financialYear}</h4><p className="mt-0.5 text-[11px] text-slate-500">{isShort ? 'Short reporting period (' + days + ' days)' : 'Return figures compared with uploaded evidence'}</p></div><div className="text-right text-[11px] text-slate-500">Declared sales: <strong className="text-slate-800">UGX {formatUgx(yr.plSales)}</strong></div></div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h4 className="text-sm font-semibold text-slate-900">Financial year {yr.financialYear}</h4><p className="mt-0.5 text-[11px] text-slate-500">{isShort ? 'Short reporting period (' + days + ' days)' : 'Return figures compared with uploaded evidence'}</p></div><div className="text-right text-[11px] text-slate-500">Sales in Income Tax return: <strong className="text-slate-800">UGX {formatUgx(yr.plSales)}</strong></div></div>
               <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2">
                 {rows.map((row) => <article key={row.id} className="rounded-md border border-slate-200 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{row.domain}</div><h5 className="mt-1 text-sm font-semibold text-slate-900">{row.sourceLabel}</h5></div>{renderStatus(row.status)}</div>
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{displayDomain(row.domain)}</div><h5 className="mt-1 text-sm font-semibold text-slate-900">{displaySourceLabel(row.sourceLabel)}</h5></div>{renderStatus(row.status)}</div>
                   <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">In the tax return</div><div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.returnAmount == null ? 'Not available' : 'UGX ' + formatUgx(row.returnAmount)}</div></div><div className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">In the uploaded records</div><div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.externalAmount == null ? 'Not uploaded / not mapped' : 'UGX ' + formatUgx(row.externalAmount)}</div></div></div>
                   {row.varianceAmount !== null && <div className="mt-2 flex items-center justify-between gap-2 text-xs"><span className="text-slate-500">Difference</span><strong className={row.status === 'FAILED' ? 'text-rose-700' : row.status === 'REVIEW' ? 'text-amber-700' : 'text-slate-800'}>{formatSignedUgx(row.varianceAmount)} UGX {row.variancePct !== null ? '(' + formatPercent(row.variancePct) + ')' : ''}</strong></div>}
-                  <p className="mt-3 border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-700">{row.finding}</p>
+                  <p className="mt-3 border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-700">{displayFinding(row.finding)}</p>
                 </article>)}
               </div>
             </div>;
