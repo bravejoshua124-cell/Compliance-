@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExternalRecordsFromSheet, inspectExternalFile } from '../src/engine/externalDataParser.ts';
-import { buildExternalTransactionReconciliation } from '../src/engine/riskAndValidationEngine.ts';
+import { assessWhtTaxCalculation, buildExternalTransactionReconciliation } from '../src/engine/riskAndValidationEngine.ts';
 
 const whtHeaders = [
   'Supplier Identification Number', 'Supplier Name', 'Taxpayer Identification Number',
@@ -167,4 +167,25 @@ test('direct EFRIS-to-VAT sales differences are review leads, not automatic fail
   assert.equal(comparison.varianceAmount, -50000);
   assert.equal(comparison.status, 'REVIEW');
   assert.match(comparison.finding, /reconcile timing, credit notes and VAT treatment/);
+});
+
+
+test('WHT arithmetic check compares amount paid, reported rate, deduction and remittance', () => {
+  const payment = {
+    amount: 46107016, grossAmount: 46107016, taxRate: 6,
+    taxDeducted: 2766420.96, taxRemitted: 2766420.96,
+  };
+  const consistent = assessWhtTaxCalculation(payment);
+  assert.equal(consistent.expectedTax, 2766420.96);
+  assert.equal(consistent.deductionVariance, 0);
+  assert.equal(consistent.remittanceVariance, 0);
+  assert.equal(consistent.status, 'CONSISTENT');
+
+  const mismatch = assessWhtTaxCalculation({ ...payment, taxDeducted: 2500000, taxRemitted: 2400000 });
+  assert.equal(mismatch.status, 'REVIEW');
+  assert.notEqual(mismatch.deductionVariance, 0);
+  assert.notEqual(mismatch.remittanceVariance, 0);
+
+  const incomplete = assessWhtTaxCalculation({ ...payment, taxRate: null });
+  assert.equal(incomplete.status, 'INSUFFICIENT DATA');
 });
