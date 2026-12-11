@@ -262,7 +262,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             >
               <FileSpreadsheet className="h-8 w-8 text-slate-500" />
               <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'IFMIS supplier payment report' : selectedSourceType === 'efris_purchases' ? 'EFRIS incoming-purchases extract' : 'EFRIS sales extract'}</div>
-              <p className="mt-1 max-w-xl text-xs text-slate-600">Excel or CSV · Seller TIN · Financial Year or invoice date · sales amount</p>
+              <p className="mt-1 max-w-xl text-xs text-slate-600">Excel or CSV · Buyer TIN for purchases / Seller TIN for sales · financial year or invoice date · invoice net amount</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -272,7 +272,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : 'efris_sales')}
+                onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : selectedSourceType === 'efris_purchases' ? 'efris_purchases' : 'efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
                 {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'Download IFMIS FDN reconciliation template' : selectedSourceType === 'efris_purchases' ? 'Download EFRIS purchases template' : 'Download EFRIS sales template'}
