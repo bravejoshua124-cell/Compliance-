@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, FileSpreadsheet, Info, Trash2, Upload } from 'lucide-react';
 import type {
   ExternalSummaryRecord,
+  ExternalSourceType,
   ParsedReturn,
   TaxpayerWorkspace,
 } from '../types/ura';
@@ -40,6 +41,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const [mapping, setMapping] = useState<ColumnMappingConfig | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [selectedSourceType, setSelectedSourceType] = useState<ExternalSourceType>('efris_sales');
 
   const efrisRecords = useMemo(
     () => externalRecords.filter((record) => record.sourceType === 'efris_sales'),
@@ -54,7 +56,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     if (!inspected || !activeSheet || !mapping || !workspace) return [];
     return buildExternalRecordsFromSheet({
       fileName: inspected.fileName,
-      sourceType: 'efris_sales',
+      sourceType: selectedSourceType,
       sheet: activeSheet,
       mapping,
       workspaceReturns: sortedReturns,
@@ -66,16 +68,16 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     if (!file || !workspace) return;
     setStatusMsg(null);
     try {
-      const result = await inspectExternalFile(file, sortedReturns);
+      const result = await inspectExternalFile(file, sortedReturns, selectedSourceType);
       if (result.sheets.length === 0) {
         setStatusMsg({ type: 'err', text: 'No readable worksheet or CSV table was found in this file.' });
         return;
       }
       const salesSheets = result.sheets.map((sheet) => ({
         ...sheet,
-        suggestedMapping: suggestExternalColumnMapping(sheet.headers, 'efris_sales'),
+        suggestedMapping: suggestExternalColumnMapping(sheet.headers, selectedSourceType),
       }));
-      setInspected({ ...result, suggestedSourceType: 'efris_sales', sheets: salesSheets });
+      setInspected({ ...result, suggestedSourceType: selectedSourceType, sheets: salesSheets });
       setSelectedSheetIdx(0);
       setMapping(salesSheets[0].suggestedMapping);
     } catch (error) {
@@ -98,8 +100,16 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'The active taxpayer TIN is unavailable. Confirm the taxpayer profile before importing EFRIS data.' });
       return;
     }
-    if (!mapping.taxpayerTinCol) {
+    if (selectedSourceType === 'efris_sales' && !mapping.taxpayerTinCol) {
       setStatusMsg({ type: 'err', text: 'Map the Seller TIN column before importing. The application must confirm that the invoices belong to this taxpayer.' });
+      return;
+    }
+    if (selectedSourceType === 'vat_return' && !activeSheet?.reportTaxpayerTin) {
+      setStatusMsg({ type: 'err', text: 'The VAT report does not expose a taxpayer TIN in its report header. Do not import it until the taxpayer identity can be verified.' });
+      return;
+    }
+    if (selectedSourceType === 'vat_return' && activeSheet?.reportTaxpayerTin?.replace(/\\D/g, '') !== workspace.tin.replace(/\\D/g, '')) {
+      setStatusMsg({ type: 'err', text: 'The TIN in the VAT report header does not match the active taxpayer. The workbook has not been imported.' });
       return;
     }
     if (!mapping.salesCol) {
@@ -117,7 +127,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     setStatusMsg({
       type: 'ok',
       text: 'Imported ' + previewRecords.reduce((sum, record) => sum + record.recordCount, 0) +
-        ' EFRIS sales rows across ' + previewRecords.length + ' financial year(s).',
+        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).',
     });
     setInspected(null);
     setMapping(null);
@@ -183,8 +193,15 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {mode === 'upload' && (
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3">
-          <h3 className="text-sm font-semibold text-slate-900">1. Upload EFRIS issued-sales report</h3>
-          <p className="mt-1 text-xs text-slate-600">Upload the EFRIS sales extract for the taxpayer under examination. The application will retain only rows whose Seller TIN matches the active taxpayer.</p>
+          <h3 className="text-sm font-semibold text-slate-900">Upload supporting sales evidence</h3>
+          <p className="mt-1 text-xs text-slate-600">Upload an EFRIS sales extract or the taxpayer's VAT periodwise summary workbook. VAT reports are validated using the TIN in the report header.</p>
+          <label className="mt-3 block max-w-sm text-xs font-medium text-slate-700">
+            Evidence source
+            <select value={selectedSourceType} onChange={(event) => { setSelectedSourceType(event.target.value as ExternalSourceType); setInspected(null); setMapping(null); setStatusMsg(null); }} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+              <option value="efris_sales">EFRIS issued-sales extract</option>
+              <option value="vat_return">VAT periodwise sales summary</option>
+            </select>
+          </label>
         </div>
         <div className="space-y-4 p-4">
           <input
@@ -207,21 +224,21 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 (isDragging ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50')}
             >
               <FileSpreadsheet className="h-8 w-8 text-slate-500" />
-              <div className="mt-3 text-sm font-semibold text-slate-900">EFRIS sales extract</div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : 'EFRIS sales extract'}</div>
               <p className="mt-1 max-w-xl text-xs text-slate-600">Excel or CSV · Seller TIN · Financial Year or invoice date · sales amount</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="mt-4 inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
               >
-                <Upload className="h-4 w-4" />Choose EFRIS sales file
+                <Upload className="h-4 w-4" />{selectedSourceType === 'vat_return' ? 'Choose VAT workbook' : 'Choose EFRIS sales file'}
               </button>
               <button
                 type="button"
                 onClick={() => downloadExternalTemplate('efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
-                Download EFRIS sales template
+                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : 'Download EFRIS sales template'}
               </button>
             </div>
           ) : (
@@ -241,7 +258,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   </select>
                 </label>
               )}
-              {mapping && activeSheet && (
+              {mapping && activeSheet && selectedSourceType === 'efris_sales' && (
                 <div className="grid gap-3 md:grid-cols-3">
                   <label className="block text-xs font-medium text-slate-700">
                     EFRIS sales amount column
@@ -268,13 +285,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               )}
               <div className="rounded-md border border-slate-200 p-3">
                 <div className="text-xs font-semibold text-slate-800">Import preview</div>
+                {selectedSourceType === 'vat_return' && activeSheet?.reportTaxpayerTin && <p className="mt-2 text-xs text-slate-600">Report TIN: <strong>{activeSheet.reportTaxpayerTin}</strong> · Active taxpayer TIN: <strong>{workspace.tin}</strong></p>}
                 {previewRecords.length > 0 ? (
                   <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {previewRecords.map((record) => (
                       <div key={record.id} className="rounded-md bg-slate-50 p-3">
                         <div className="text-xs text-slate-500">FY {record.financialYear}</div>
                         <div className="mt-1 text-sm font-semibold tabular-nums text-slate-900">UGX {formatUgx(record.salesAmount)}</div>
-                        <div className="mt-1 text-xs text-slate-600">{record.recordCount} matched invoice rows</div>
+                        <div className="mt-1 text-xs text-slate-600">{record.recordCount} {selectedSourceType === 'vat_return' ? 'monthly VAT rows' : 'matched invoice rows'}</div>
                       </div>
                     ))}
                   </div>
@@ -284,10 +302,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <button
                   type="button"
                   onClick={handleImport}
-                  disabled={!mapping?.salesCol || !mapping?.taxpayerTinCol || previewRecords.length === 0}
+                  disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\\D/g, '') !== workspace.tin.replace(/\\D/g, ''))) || previewRecords.length === 0}
                   className="mt-3 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Import matched EFRIS sales
+                  {selectedSourceType === 'vat_return' ? 'Import VAT sales summary' : 'Import matched EFRIS sales'}
                 </button>
               </div>
             </div>
