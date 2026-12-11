@@ -15,7 +15,8 @@ import {
   type InspectedExternalFile,
 } from '../engine/externalDataParser';
 import { formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
-import { buildExternalVarianceAnalysis } from '../engine/riskAndValidationEngine';
+import { buildExternalVarianceAnalysis, buildExternalTransactionReconciliation } from '../engine/riskAndValidationEngine';
+import { findIfmisWhtOverlaps } from '../engine/thirdPartyOverlap';
 import { buildIfmisEfrisReconciliation } from '../engine/ifmisEfrisReconciliation';
 
 interface ExternalDataViewProps {
@@ -44,6 +45,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const [selectedSourceType, setSelectedSourceType] = useState<ExternalSourceType>('efris_sales');
   const ifmisRecords = useMemo(() => externalRecords.filter((record) => record.sourceType === 'ifmis'), [externalRecords]);
   const ifmisReconciliation = useMemo(() => buildIfmisEfrisReconciliation(externalRecords), [externalRecords]);
+  const whtSalesRecords = useMemo(() => externalRecords.filter((record) => record.sourceType === 'wht_sales'), [externalRecords]);
+  const whtReconciliation = useMemo(() => buildExternalTransactionReconciliation(externalRecords), [externalRecords]);
+  const ifmisWhtOverlap = useMemo(() => findIfmisWhtOverlaps(externalRecords), [externalRecords]);
 
   const efrisRecords = useMemo(
     () => externalRecords.filter((record) => record.sourceType === 'efris_sales'),
@@ -500,6 +504,66 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           ) : <div className="p-4 text-xs text-slate-500">No transaction-level IFMIS rows are available. Re-import the source if the transaction detail was truncated or unavailable.</div>}
           {ifmisReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">One or more source transaction lists were truncated. This reconciliation is incomplete and must not be relied on as a complete population.</div>}
           <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">An amount difference may arise from partial settlement, retention, withholding, credit notes, timing or different invoice/payment bases. Verify the original IFMIS voucher, fiscal document and taxpayer records before recording a finding.</div>
+        </section>
+      )}
+
+
+      {mode === 'analysis' && whtSalesRecords.length > 0 && (
+        <section className="rounded-lg border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-4 py-3">
+            <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Third-party verification · WHT</div>
+            <h3 className="mt-1 text-sm font-semibold text-slate-900">Withholding-agent payments matched to EFRIS sales</h3>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">The supplier TIN identifies the taxpayer; the taxpayer TIN on the WHT schedule identifies the withholding agent / payer. Amount Paid is the transaction/payment base. Tax Deducted and Tax Remitted are separate withholding-tax amounts and are not treated as sales.</p>
+          </div>
+          <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div><div className="text-xs text-slate-500">WHT payments reviewed</div><div className="mt-1 text-lg font-semibold tabular-nums">{whtReconciliation.whtCount}</div></div>
+            <div><div className="text-xs text-slate-500">EFRIS invoices linked</div><div className="mt-1 text-lg font-semibold tabular-nums">{whtReconciliation.matchedCount}</div></div>
+            <div><div className="text-xs text-slate-500">No same-party invoice</div><div className="mt-1 text-lg font-semibold tabular-nums">{whtReconciliation.unmatchedCount}</div></div>
+            <div><div className="text-xs text-slate-500">IFMIS / WHT likely overlaps</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisWhtOverlap.pairs.length}</div></div>
+            <div><div className="text-xs text-slate-500">Overlap needs review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisWhtOverlap.ambiguousWhtIds.length}</div></div>
+          </div>
+          <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-600">
+            <strong>Cross-source duplication control:</strong> {ifmisWhtOverlap.pairs.length} WHT payment(s) also appear to correspond to an IFMIS payment based on supplier TIN, payer/buyer TIN, amount and payment date. These are linked as overlapping evidence, not added as separate turnover. {ifmisWhtOverlap.ambiguousWhtIds.length > 0 ? `${ifmisWhtOverlap.ambiguousWhtIds.length} WHT record(s) have more than one possible IFMIS counterpart and require manual review.` : ''}
+          </div>
+          {whtReconciliation.rows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-semibold">Payment date / WHT return</th>
+                    <th className="px-3 py-2 text-left font-semibold">Withholding agent / payer</th>
+                    <th className="px-3 py-2 text-right font-semibold">Amount paid (UGX)</th>
+                    <th className="px-3 py-2 text-right font-semibold">Tax deducted (UGX)</th>
+                    <th className="px-3 py-2 text-left font-semibold">EFRIS invoice</th>
+                    <th className="px-3 py-2 text-right font-semibold">EFRIS amount (UGX)</th>
+                    <th className="px-3 py-2 text-left font-semibold">Reconciliation result</th>
+                    <th className="px-3 py-2 text-left font-semibold">IFMIS overlap</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {whtReconciliation.rows.map((row) => {
+                    const invoiceAmount = row.invoice ? (row.invoice.grossAmount ?? row.invoice.netAmount ?? row.invoice.amount) : null;
+                    const overlap = ifmisWhtOverlap.pairs.find((pair) => pair.wht.id === row.payment.id);
+                    const overlapAmbiguous = ifmisWhtOverlap.ambiguousWhtIds.includes(row.payment.id);
+                    return (
+                      <tr key={row.id} className="border-t border-slate-100 align-top">
+                        <td className="px-3 py-2"><div className="font-medium text-slate-800">{row.payment.transactionDate || 'Date unavailable'}</div><div className="mt-1 text-slate-500">{row.payment.returnNumber || row.payment.reference || 'No return reference'}</div></td>
+                        <td className="px-3 py-2"><div>{row.payment.counterpartyName || 'Not recorded'}</div><div className="mt-1 text-slate-500">{row.payment.counterpartyTin || ''}</div></td>
+                        <td className="px-3 py-2 text-right tabular-nums">{row.payment.amount == null ? '—' : formatUgx(row.payment.amount)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{row.payment.taxDeducted == null ? '—' : formatUgx(row.payment.taxDeducted)}</td>
+                        <td className="px-3 py-2 font-mono text-slate-700">{row.invoice?.reference || '—'}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{invoiceAmount == null ? '—' : formatUgx(invoiceAmount)}</td>
+                        <td className="px-3 py-2"><div className={row.invoice ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.status}</div><div className="mt-1 max-w-xs text-slate-500">{row.invoice ? 'Candidate link only; verify invoice/payment basis and period.' : 'Review EFRIS coverage, timing, partial payments, retentions and non-taxable/exempt treatment.'}</div></td>
+                        <td className="px-3 py-2">{overlap ? <div className="font-semibold text-blue-800">Also in IFMIS<div className="mt-1 font-normal text-slate-500">{overlap.dayDifference} day(s) apart; difference {formatSignedUgx(overlap.amountDifference)}</div></div> : overlapAmbiguous ? <span className="font-semibold text-amber-800">Multiple IFMIS candidates</span> : <span className="text-slate-500">No likely IFMIS duplicate</span>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="p-4 text-xs text-slate-500">No WHT third-party transaction rows are available in the uploaded schedule.</div>}
+          {whtReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">One or more evidence transaction lists were truncated. This reconciliation is incomplete and must not be relied on as a complete population.</div>}
+          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">An unmatched WHT payment is an examination lead only. Confirm the withholding schedule, underlying contract/payment certificate, EFRIS invoice, credit notes, VAT return period and whether the amount represents a partial or net payment before concluding that a supply was omitted.</div>
         </section>
       )}
 
