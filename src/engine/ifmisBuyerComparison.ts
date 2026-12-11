@@ -73,6 +73,7 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
     currencyNeedsConfirmation: boolean;
   };
   const aggregates = new Map<string, Aggregate>();
+  const identities = new Map<string, ReturnType<typeof buyerIdentity>>();
   const sourceYears = new Map<string, { ifmis: boolean; efris: boolean; ifmisIncomplete: boolean; efrisIncomplete: boolean }>();
   let truncated = false;
 
@@ -97,6 +98,7 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
         : row.counterpartyTin;
       const identity = buyerIdentity(buyerName, buyerTin, row.id);
       const financialYear = row.financialYear || year;
+      identities.set(identity.key, identity);
       const key = financialYear + '|' + identity.key;
       const current = aggregates.get(key) ?? {
         identity, financialYear, ifmisTotal: 0, efrisTotal: 0, ifmisCount: 0, efrisCount: 0,
@@ -124,6 +126,16 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
         }
       }
       aggregates.set(key, current);
+    }
+  }
+
+  for (const financialYear of sourceYears.keys()) {
+    for (const identity of identities.values()) {
+      const key = financialYear + '|' + identity.key;
+      if (!aggregates.has(key)) aggregates.set(key, {
+        identity, financialYear, ifmisTotal: 0, efrisTotal: 0, ifmisCount: 0, efrisCount: 0,
+        ifmisHasRows: false, efrisHasRows: false, currency: 'UGX', currencyNeedsConfirmation: false,
+      });
     }
   }
 
@@ -172,9 +184,11 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
       ifmisPayments,
       efrisSales,
       paymentsNotMatchedToEfris: ifmisPayments === null || efrisSales === null ? null :
-        Math.max(ifmisPayments - efrisSales, 0),
+        yearRows.some((row) => row.paymentsNotMatchedToEfris === null) ? null :
+          yearRows.reduce((sum, row) => sum + (row.paymentsNotMatchedToEfris ?? 0), 0),
       efrisExcessOverIfmis: ifmisPayments === null || efrisSales === null ? null :
-        Math.max(efrisSales - ifmisPayments, 0),
+        yearRows.some((row) => row.efrisExcessOverIfmis === null) ? null :
+          yearRows.reduce((sum, row) => sum + (row.efrisExcessOverIfmis ?? 0), 0),
       ifmisTransactionCount: yearRows.reduce((sum, row) => sum + row.ifmisTransactionCount, 0),
       efrisTransactionCount: yearRows.reduce((sum, row) => sum + row.efrisTransactionCount, 0),
       ifmisUploaded: availability.ifmis,
