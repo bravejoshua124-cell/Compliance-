@@ -977,10 +977,12 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700"><tr>
-                  {['Payment date', 'Supplier / payee', 'Supplier TIN', 'Taxpayer / payer', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'EFRIS date / FDN', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+                  {['Payment date', 'Supplier / payee', 'Supplier TIN', 'Taxpayer / payer', 'Amount paid (UGX)', 'WHT deducted (UGX)', 'Expected WHT (UGX)', 'WHT arithmetic check', 'EFRIS date / FDN', 'Match result', 'Source'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
-                  {transactionReconciliation.purchaseRows.slice(0, 200).map((row) => (
+                  {transactionReconciliation.purchaseRows.slice(0, 200).map((row) => {
+                    const whtValidation = assessWhtTaxCalculation(row.payment);
+                    return (
                     <tr key={row.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2 whitespace-nowrap">{row.payment.transactionDate || '—'}</td>
                       <td className="px-3 py-2">{row.payment.counterpartyName || '—'}</td>
@@ -988,11 +990,19 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <td className="px-3 py-2">{row.payment.taxpayerName || row.payment.taxpayerTin || '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.grossAmount !== null ? formatUgx(row.payment.grossAmount) : row.payment.amount !== null ? formatUgx(row.payment.amount) : '—'}</td>
                       <td className="px-3 py-2 text-right font-mono-num">{row.payment.taxDeducted !== null ? formatUgx(row.payment.taxDeducted) : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono-num">{whtValidation.expectedTax !== null ? formatUgx(whtValidation.expectedTax) : '—'}</td>
+                      <td className="px-3 py-2">
+                        <span className={whtValidation.status === 'CONSISTENT' ? 'font-semibold text-emerald-700' : whtValidation.status === 'REVIEW' ? 'font-semibold text-amber-700' : 'font-semibold text-slate-500'}>{whtValidation.status}</span>
+                        {whtValidation.deductionVariance !== null && <div className="mt-0.5 text-[10px] text-slate-600">Deducted less expected: {formatSignedUgx(whtValidation.deductionVariance)}</div>}
+                        {whtValidation.remittanceVariance !== null && <div className="text-[10px] text-slate-600">Remitted less deducted: {formatSignedUgx(whtValidation.remittanceVariance)}</div>}
+                        <div className="mt-0.5 text-[10px] text-slate-500">{whtValidation.note}</div>
+                      </td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
                       <td className="px-3 py-2">{row.status}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
