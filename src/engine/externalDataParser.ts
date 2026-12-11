@@ -841,7 +841,7 @@ export function buildExternalRecordsFromSheet(params: {
     const sourceTaxpayerTin = mapping.taxpayerTinCol
       ? normalizeTinForMatch(row[mapping.taxpayerTinCol])
       : '';
-    if ((sourceType === 'efris_sales' || sourceType === 'ifmis') && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
+    if ((sourceType === 'efris_sales' || sourceType === 'efris_purchases' || sourceType === 'ifmis') && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
       continue;
     }
     if (sourceType !== 'efris_sales' && sourceType !== 'ifmis' && workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
@@ -859,7 +859,7 @@ export function buildExternalRecordsFromSheet(params: {
           );
 
     const salesRaw = mapping.salesCol ? toNumber(row[mapping.salesCol]) : null;
-    const purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
+    let purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
     const taxRaw = mapping.taxCol ? toNumber(row[mapping.taxCol]) : null;
     const vatChargedSales = mapping.vatStandardRatedChargedSalesCol ? toNumber(row[mapping.vatStandardRatedChargedSalesCol]) : null;
     const vatDeemedSales = mapping.vatStandardRatedDeemedSalesCol ? toNumber(row[mapping.vatStandardRatedDeemedSalesCol]) : null;
@@ -883,6 +883,15 @@ export function buildExternalRecordsFromSheet(params: {
       inputVat: mapping.vatInputTaxCol ? toNumber(row[mapping.vatInputTaxCol]) : null,
       importedServices: mapping.vatImportedServicesCol ? toNumber(row[mapping.vatImportedServicesCol]) : null,
     };
+    // VAT purchases are the declared local and imported purchase bases. Require both
+    // mapped values so a missing category is never silently treated as zero.
+    if (sourceType === 'vat_return') {
+      const localPurchases = vatColumns.localPurchases;
+      const importPurchases = vatColumns.importPurchases;
+      purchRaw = localPurchases !== null && importPurchases !== null
+        ? Number((localPurchases + importPurchases).toFixed(2))
+        : null;
+    }
     const hasVatValues = Object.values(vatColumns).some((value) => value !== null);
     const payeGross = sourceType === 'paye' && mapping.payeGrossPayCol ? toNumber(row[mapping.payeGrossPayCol]) : null;
     const payeTaxable = sourceType === 'paye' && mapping.payeTaxablePayCol ? toNumber(row[mapping.payeTaxablePayCol]) : null;
@@ -1257,9 +1266,9 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
     efris_purchases: {
       name: 'URA_EFRIS_Purchases_Template.csv',
       csv: [
-        'Financial Year,Invoice Date,FDN / Invoice No,Supplier Name,EFRIS Purchases Amount (UGX),Input VAT (UGX)',
-        '2024/25,10/08/2024,SUP-8812,Abacus Pharma Africa,220000000,39600000',
-        '2024/25,18/10/2024,SUP-9041,Kampala Logistics Ltd,42000000,7560000',
+        'Financial Year,Invoice Date,Buyer TIN,Buyer Name,FDN / Invoice No,Supplier TIN,Supplier Name,EFRIS Purchases Amount (UGX),Input VAT (UGX)',
+        '2024/25,10/08/2024,1000358204,Example Taxpayer Ltd,SUP-8812,1000000001,Abacus Pharma Africa,220000000,39600000',
+        '2024/25,18/10/2024,1000358204,Example Taxpayer Ltd,SUP-9041,1000000002,Kampala Logistics Ltd,42000000,7560000',
       ].join('\n'),
     },
     ifmis: {
