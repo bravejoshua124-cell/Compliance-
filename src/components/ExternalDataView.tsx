@@ -610,187 +610,54 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     )}
 
                     {selectedSourceType === 'vat_return' && (
-                      <div className="sm:col-span-2 lg:col-span-4 border-t border-slate-200 pt-3">
-                        <div className="mb-2 font-semibold text-slate-800">Separate VAT return bases</div>
-                        <p className="mb-3 text-[11px] text-slate-500">
-                          Map only columns that are explicitly identified in the source report. Each category is retained separately; the application will not add unlike tax bases together.
-                        </p>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                          {([
-                            ['vatStandardRatedSalesCol', 'Standard-rated sales'],
-                            ['vatZeroRatedSalesCol', 'Zero-rated sales'],
-                            ['vatExemptSalesCol', 'Exempt sales'],
-                            ['vatCapitalGoodsSalesCol', 'Capital goods sold'],
-                            ['vatOutputTaxCol', 'Output VAT / VAT charged'],
-                            ['vatDeemedSalesCol', 'Deemed sales / supplies'],
-                            ['vatLocalPurchasesCol', 'Local purchases'],
-                            ['vatImportPurchasesCol', 'Imported purchases'],
-                            ['vatInputTaxCol', 'Input VAT'],
-                            ['vatImportedServicesCol', 'Imported services'],
-                          ] as const).map(([key, label]) => (
-                            <div key={key}>
-                              <label className="block font-medium text-slate-700">{label} column</label>
-                              <select
-                                value={mapping[key] || ''}
-                                onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })}
-                                className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
-                              >
-                                <option value="">-- Not mapped --</option>
-                                {activeSheet.headers.map((header) => (
-                                  <option key={header} value={header}>{header}</option>
-                                ))}
-                              </select>
-                            </div>
-                          ))}
-                        </div>
+                    <section className="space-y-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-900">VAT figures found in this file</h4>
+                        <p className="mt-1 text-xs text-slate-600">Sales categories and purchase figures are shown separately. They are not added together because they represent different VAT treatments.</p>
                       </div>
-                    )}
-
-                    {([
-                      ['taxpayerTinCol', 'Taxpayer TIN Column'],
-                      ['taxpayerNameCol', 'Taxpayer / Supplier Name Column'],
-                      ['counterpartyTinCol', 'Counterparty / Employee TIN Column'],
-                      ['counterpartyCol', 'Counterparty / Employee Name Column'],
-                      ['refCol', 'Reference / Employee Number Column'],
-                      ['returnNumberCol', 'WHT Return Number Column'],
-                      ['taxRateCol', 'Tax Rate Column'],
-                      ['taxRemittedCol', 'Tax Remitted Column'],
-                      ['descriptionCol', 'Transaction Description Column'],
-                    ] as const).map(([key, label]) => (
-                      <div key={key}>
-                        <label className="block font-medium text-slate-700">{label}</label>
-                        <select
-                          value={mapping[key]}
-                          onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })}
-                          className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
-                        >
-                          <option value="">-- None --</option>
-                          {activeSheet.headers.map((header) => <option key={header} value={header}>{header}</option>)}
-                        </select>
+                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        {previewAggregated.map((rec) => {
+                          const vat = rec.vatBreakdown;
+                          const sales = [
+                            ['Standard-rated sales', vat?.standardRatedSales],
+                            ['Zero-rated sales', vat?.zeroRatedSales],
+                            ['Exempt sales', vat?.exemptSales],
+                            ['Capital goods sold', vat?.capitalGoodsSales],
+                            ['Deemed sales / supplies', vat?.deemedSales],
+                            ['Output VAT charged', vat?.outputVat],
+                          ] as const;
+                          const purchases = [
+                            ['Local purchases', vat?.localPurchases],
+                            ['Imported purchases', vat?.importPurchases],
+                            ['Input VAT', vat?.inputVat],
+                            ['Imported services', vat?.importedServices],
+                          ] as const;
+                          return (
+                            <article key={rec.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                              <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+                                <h5 className="font-semibold text-slate-900">Financial year {rec.financialYear}</h5>
+                                <span className="text-xs text-slate-500">{rec.recordCount} rows</span>
+                              </div>
+                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div>
+                                  <h6 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Sales reported</h6>
+                                  <dl className="space-y-2">
+                                    {sales.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-3 text-xs"><dt className="text-slate-600">{label}</dt><dd className="text-right font-semibold tabular-nums text-slate-900">{value == null ? 'Not mapped' : 'UGX ' + formatUgx(value)}</dd></div>)}
+                                  </dl>
+                                </div>
+                                <div>
+                                  <h6 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Purchases and tax</h6>
+                                  <dl className="space-y-2">
+                                    {purchases.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-3 text-xs"><dt className="text-slate-600">{label}</dt><dd className="text-right font-semibold tabular-nums text-slate-900">{value == null ? 'Not mapped' : 'UGX ' + formatUgx(value)}</dd></div>)}
+                                  </dl>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
-                    ))}
-
-                    <div>
-                      <label className="block font-medium text-slate-700">Notes (Optional)</label>
-                      <input
-                        type="text"
-                        value={uploadNotes}
-                        onChange={(e) => setUploadNotes(e.target.value)}
-                        placeholder="e.g., eTax VAT dump verified"
-                        className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
-                      />
-                    </div>
-                  </div>
-                    </div>
-                  </details>
-
-                  {selectedSourceType === 'wht_sales' && !mapping.salesCol && mapping.taxCol && (
-                    <label className="flex items-center gap-2 text-xs text-slate-800">
-                      <input
-                        type="checkbox"
-                        checked={mapping.grossUpWhtSalesAt6Pct}
-                        onChange={(e) =>
-                          setMapping({ ...mapping, grossUpWhtSalesAt6Pct: e.target.checked })
-                        }
-                      />
-                      <span>
-                        Imply gross supplies from 6% WHT deducted (<code>WHT ÷ 0.06</code>) when no Gross Amount column is mapped
-                      </span>
-                    </label>
-                  )}
-
-                  {/* Aggregated Preview */}
-                  {selectedSourceType !== 'vat_return' && selectedSourceType !== 'paye' && (
-                  <div className="border border-slate-200 bg-white">
-                    <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                      File totals by financial year
-                    </div>
-                    {previewAggregated.length === 0 ? (
-                      <div className="p-3 text-xs text-amber-700">
-                        Select at least one relevant numeric column to preview totals.
-                      </div>
-                    ) : (
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                            <th className="px-3 py-1.5 font-semibold">Source</th>
-                            <th className="px-3 py-1.5 font-semibold">FY</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Sales / Receipts (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Purchases / Expenses (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Tax / WHT (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Rows</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {previewAggregated.map((rec) => (
-                            <tr key={rec.id}>
-                              <td className="px-3 py-1.5 font-medium text-slate-900">
-                                {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
-                              </td>
-                              <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.recordCount}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                  )}
-
-                  {selectedSourceType === 'vat_return' && (
-                    <div className="border border-slate-200 bg-white">
-                      <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                        VAT category totals — kept separate
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                              <th className="px-3 py-1.5">FY</th>
-                              <th className="px-3 py-1.5 text-right">Standard-rated</th>
-                              <th className="px-3 py-1.5 text-right">Zero-rated</th>
-                              <th className="px-3 py-1.5 text-right">Exempt</th>
-                              <th className="px-3 py-1.5 text-right">Capital goods sold</th>
-                              <th className="px-3 py-1.5 text-right">Output VAT</th>
-                              <th className="px-3 py-1.5 text-right">Local purchases</th>
-                              <th className="px-3 py-1.5 text-right">Imports</th>
-                              <th className="px-3 py-1.5 text-right">Input VAT</th>
-                              <th className="px-3 py-1.5 text-right">Imported services</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {previewAggregated.map((rec) => (
-                              <tr key={rec.id}>
-                                <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.standardRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.standardRatedSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.zeroRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.zeroRatedSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.exemptSales == null ? '—' : formatUgx(rec.vatBreakdown.exemptSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.capitalGoodsSales == null ? '—' : formatUgx(rec.vatBreakdown.capitalGoodsSales)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.outputVat == null ? '—' : formatUgx(rec.vatBreakdown.outputVat)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.localPurchases == null ? '—' : formatUgx(rec.vatBreakdown.localPurchases)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importPurchases == null ? '—' : formatUgx(rec.vatBreakdown.importPurchases)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.inputVat == null ? '—' : formatUgx(rec.vatBreakdown.inputVat)}</td>
-                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importedServices == null ? '—' : formatUgx(rec.vatBreakdown.importedServices)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p className="px-3 py-2 text-[11px] text-slate-500">
-                        These figures are stored as separate VAT bases. No combined turnover or input-tax conclusion is generated until the source report's column structure and tax treatment are verified.
-                      </p>
-                    </div>
+                      <p className="text-[11px] text-slate-500">A figure marked “Not mapped” was not identified in the selected columns. Check the original VAT report before saving or relying on these figures.</p>
+                    </section>
                   )}
 
                   {selectedSourceType === 'paye' && (
