@@ -111,6 +111,15 @@ export interface ColumnMappingConfig {
   vatImportedServicesCol?: string;
   payeGrossPayCol?: string;
   payeTaxablePayCol?: string;
+  ifmisInvoiceNumberCol?: string;
+  ifmisFdnCol?: string;
+  ifmisFdnAmountCol?: string;
+  ifmisEftAmountCol?: string;
+  ifmisPaidAmountCol?: string;
+  ifmisBuyerTinCol?: string;
+  ifmisBuyerNameCol?: string;
+  ifmisStationCol?: string;
+  ifmisCurrencyCol?: string;
 }
 
 export interface InspectedExternalSheet {
@@ -298,7 +307,9 @@ function suggestMappingForHeaders(
     /^period$/i,
     /month/i,
   ]);
-  const dateCol = findBestHeaderCol(headers, [
+  const dateCol = findBestHeaderCol(headers, sourceType === 'ifmis'
+    ? [/payment\s*date/i, /invoice\s*date/i, /transaction\s*date/i]
+    : [
     /invoice\s*date/i,
     /payment\s*date/i,
     /transaction\s*date/i,
@@ -410,6 +421,15 @@ function suggestMappingForHeaders(
   const payeTaxablePayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/taxable\s*pay/i, /chargeable\s*pay/i]) : '';
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
+  const ifmisInvoiceNumberCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^ifms\s*supplier\s*invoice\s*number$/i, /^ifms\s*invoice\s*number$/i, /ifms.*invoice.*number/i]) : '';
+  const ifmisFdnCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^fdn$/i, /fiscal\s*document\s*number/i]) : '';
+  const ifmisFdnAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^fdn\s*amount$/i]) : '';
+  const ifmisEftAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^eft\s*amount$/i]) : '';
+  const ifmisPaidAmountCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^invoice\s*amount\s*paid$/i]) : '';
+  const ifmisBuyerTinCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^buyer\s*\/\s*vote\s*tin$/i]) : '';
+  const ifmisBuyerNameCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^buyer\s*\/\s*vote\s*name$/i]) : '';
+  const ifmisStationCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^station\s*name$/i]) : '';
+  const ifmisCurrencyCol = sourceType === 'ifmis' ? findBestHeaderCol(headers, [/^invoice\s*currency$/i]) : '';
 
   const isVat = sourceType === 'vat_return';
   return {
@@ -449,6 +469,15 @@ function suggestMappingForHeaders(
     vatImportedServicesCol: isVat ? findBestHeaderCol(headers, [/imported[\s_-]*services/i]) : '',
     payeGrossPayCol,
     payeTaxablePayCol,
+    ifmisInvoiceNumberCol,
+    ifmisFdnCol,
+    ifmisFdnAmountCol,
+    ifmisEftAmountCol,
+    ifmisPaidAmountCol,
+    ifmisBuyerTinCol,
+    ifmisBuyerNameCol,
+    ifmisStationCol,
+    ifmisCurrencyCol,
   };
 }
 
@@ -960,7 +989,9 @@ export function buildExternalRecordsFromSheet(params: {
     if (sourceType !== 'vat_return' && grp.transactions.length < 5000) {
       const sourceAmount = sourceType === 'paye'
         ? payeGross
-        : sourceType === 'wht_sales' || sourceType === 'ifmis'
+        : sourceType === 'ifmis'
+        ? (mapping.ifmisPaidAmountCol ? toNumber(row[mapping.ifmisPaidAmountCol]) : computedSales)
+        : sourceType === 'wht_sales'
         ? computedSales
         : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
         ? purchRaw
@@ -1001,6 +1032,17 @@ export function buildExternalRecordsFromSheet(params: {
         description: mapping.descriptionCol ? String(row[mapping.descriptionCol] ?? '').trim() : '',
         sourceFile: fileName,
         sourceRow: rowIndex + 2,
+        ...(sourceType === 'ifmis' ? {
+          ifmisInvoiceNumber: mapping.ifmisInvoiceNumberCol ? String(row[mapping.ifmisInvoiceNumberCol] ?? '').trim() : '',
+          ifmisFdn: mapping.ifmisFdnCol ? String(row[mapping.ifmisFdnCol] ?? '').trim() : '',
+          ifmisFdnAmount: mapping.ifmisFdnAmountCol ? toNumber(row[mapping.ifmisFdnAmountCol]) : null,
+          ifmisEftAmount: mapping.ifmisEftAmountCol ? toNumber(row[mapping.ifmisEftAmountCol]) : null,
+          ifmisInvoiceAmountPaid: mapping.ifmisPaidAmountCol ? toNumber(row[mapping.ifmisPaidAmountCol]) : null,
+          ifmisBuyerTin: mapping.ifmisBuyerTinCol ? String(row[mapping.ifmisBuyerTinCol] ?? '').trim() : '',
+          ifmisBuyerName: mapping.ifmisBuyerNameCol ? String(row[mapping.ifmisBuyerNameCol] ?? '').trim() : '',
+          ifmisStation: mapping.ifmisStationCol ? String(row[mapping.ifmisStationCol] ?? '').trim() : '',
+          ifmisCurrency: mapping.ifmisCurrencyCol ? String(row[mapping.ifmisCurrencyCol] ?? '').trim() : '',
+        } : {}),
       });
     } else if (sourceType !== 'vat_return') {
       grp.transactionsTruncated = true;
