@@ -456,57 +456,49 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         <section className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-3">
             <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Third-party verification · IFMIS</div>
-            <h3 className="mt-1 text-sm font-semibold text-slate-900">IFMIS payments matched to EFRIS invoices</h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">FDN is checked first. Where no FDN is recorded, the application searches using buyer TIN, payment amount and date. Results are examination leads and do not establish undeclared sales by themselves.</p>
+            <h3 className="mt-1 text-sm font-semibold text-slate-900">IFMIS FDN verification against EFRIS</h3>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">The IFMIS FDN amount is shown once, VAT-inclusive. The application checks whether the paying entity's TIN appears as the buyer on the EFRIS invoice, then compares the FDN value exclusive of VAT with the EFRIS VAT-exclusive amount. No VAT rate is assumed.</p>
           </div>
-          <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-3 lg:grid-cols-6">
-            <div><div className="text-xs text-slate-500">Payments reviewed</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payments}</div></div>
-            <div><div className="text-xs text-slate-500">FDN recorded</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.withFdn}</div></div>
-            <div><div className="text-xs text-slate-500">No FDN recorded</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.withoutFdn}</div></div>
-            <div><div className="text-xs text-slate-500">EFRIS invoice linked</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.matched}</div></div>
-            <div><div className="text-xs text-slate-500">Unmatched for review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.unmatched}</div></div>
-            <div><div className="text-xs text-slate-500">Ambiguous / basis review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.ambiguous + ifmisReconciliation.amountDifferences}</div></div>
+          <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div><div className="text-xs text-slate-500">IFMIS payments reviewed</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payments}</div></div>
+            <div><div className="text-xs text-slate-500">Payer appears on EFRIS invoice</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payerAppears}</div></div>
+            <div><div className="text-xs text-slate-500">Exclusive amounts agree</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountsAgree}</div></div>
+            <div><div className="text-xs text-slate-500">Different amounts – review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountDifferences}</div></div>
           </div>
           {ifmisReconciliation.rows.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="min-w-full border-collapse text-xs">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-3 py-2 text-left font-semibold">Payment date / IFMIS invoice</th>
+                    <th className="px-3 py-2 text-left font-semibold">Payment date</th>
                     <th className="px-3 py-2 text-left font-semibold">FDN</th>
-                    <th className="px-3 py-2 text-left font-semibold">Buyer / vote</th>
-                    <th className="px-3 py-2 text-right font-semibold">Amount paid (UGX)</th>
+                    <th className="px-3 py-2 text-left font-semibold">Paying entity</th>
+                    <th className="px-3 py-2 text-right font-semibold">FDN amount incl. VAT (UGX)</th>
                     <th className="px-3 py-2 text-left font-semibold">EFRIS invoice</th>
-                    <th className="px-3 py-2 text-right font-semibold">EFRIS amount (UGX)</th>
-                    <th className="px-3 py-2 text-right font-semibold">Difference (UGX)</th>
-                    <th className="px-3 py-2 text-left font-semibold">Match result</th>
+                    <th className="px-3 py-2 text-right font-semibold">EFRIS amount excl. VAT (UGX)</th>
+                    <th className="px-3 py-2 text-left font-semibold">Verification result</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {ifmisReconciliation.rows.map((row) => {
-                    const invoiceAmount = row.invoice ? (row.invoice.grossAmount ?? row.invoice.netAmount ?? row.invoice.amount) : null;
-                    return (
-                      <tr key={row.id} className="border-t border-slate-100 align-top">
-                        <td className="px-3 py-2"><div className="font-medium text-slate-800">{row.payment.transactionDate || 'Date unavailable'}</div><div className="mt-1 text-slate-500">{row.payment.ifmisInvoiceNumber || row.payment.reference || 'No invoice reference'}</div></td>
-                        <td className="px-3 py-2 font-mono text-slate-700">{row.payment.ifmisFdn || 'Not recorded'}</td>
-                        <td className="px-3 py-2"><div>{row.payment.ifmisBuyerName || row.payment.counterpartyName || 'Not recorded'}</div><div className="mt-1 text-slate-500">{row.payment.ifmisBuyerTin || row.payment.counterpartyTin || ''}</div></td>
-                        <td className="px-3 py-2 text-right tabular-nums">{row.payment.ifmisInvoiceAmountPaid == null ? '—' : formatUgx(row.payment.ifmisInvoiceAmountPaid)}</td>
-                        <td className="px-3 py-2 font-mono text-slate-700">{row.invoice?.reference || '—'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{invoiceAmount == null ? '—' : formatUgx(invoiceAmount)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{row.amountDifference == null ? '—' : formatSignedUgx(row.amountDifference)}</td>
-                        <td className="px-3 py-2"><div className={row.invoice && row.status === 'Matched by FDN' || row.invoice && row.status === 'Matched by supplier, buyer, amount and date' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.status}</div><div className="mt-1 max-w-xs text-slate-500">{row.matchBasis}</div></td>
-                      </tr>
-                    );
-                  })}
+                  {ifmisReconciliation.rows.map((row) => (
+                    <tr key={row.id} className="border-t border-slate-100 align-top">
+                      <td className="px-3 py-2">{row.payment.transactionDate || 'Date unavailable'}</td>
+                      <td className="px-3 py-2 font-mono text-slate-700">{row.payment.ifmisFdn || 'Not recorded'}</td>
+                      <td className="px-3 py-2"><div>{row.payment.ifmisBuyerName || row.payment.counterpartyName || 'Not recorded'}</div><div className="mt-1 text-slate-500">{row.payment.ifmisBuyerTin || row.payment.counterpartyTin || ''}</div></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{row.fdnAmountInclusive == null ? '—' : formatUgx(row.fdnAmountInclusive)}</td>
+                      <td className="px-3 py-2 font-mono text-slate-700">{row.invoice?.reference || '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{row.efrisAmountExclusive == null ? '—' : formatUgx(row.efrisAmountExclusive)}</td>
+                      <td className="px-3 py-2"><div className={row.status === 'Invoice issued – exclusive amounts agree' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.status}</div>{row.exclusiveDifference !== null && <div className="mt-1 text-slate-500">Exclusive-basis difference: {formatSignedUgx(row.exclusiveDifference)}</div>}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-          ) : <div className="p-4 text-xs text-slate-500">No transaction-level IFMIS rows are available. Re-import the source if the transaction detail was truncated or unavailable.</div>}
-          {ifmisReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">One or more source transaction lists were truncated. This reconciliation is incomplete and must not be relied on as a complete population.</div>}
-          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">An amount difference may arise from partial settlement, retention, withholding, credit notes, timing or different invoice/payment bases. Verify the original IFMIS voucher, fiscal document and taxpayer records before recording a finding.</div>
+          ) : <div className="p-4 text-xs text-slate-500">No transaction-level IFMIS rows are available in the uploaded report.</div>}
+          {ifmisReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">The IFMIS or EFRIS transaction list was truncated. The verification population is incomplete.</div>}
+          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">An amount difference is an examination lead only. It may indicate a different transaction, an invoice not represented in the uploaded EFRIS extract, or a data/basis issue. Confirm the original fiscal document and underlying supply before drawing a conclusion. Payments without an FDN are not matched by amount or date.</div>
         </section>
       )}
-
 
       {mode === 'analysis' && whtSalesRecords.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white">
