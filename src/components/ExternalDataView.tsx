@@ -129,18 +129,22 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'The VAT report does not expose a taxpayer TIN in its report header. Do not import it until the taxpayer identity can be verified.' });
       return;
     }
-    if (selectedSourceType === 'vat_return' && activeSheet?.reportTaxpayerTin?.replace(/\\D/g, '') !== workspace.tin.replace(/\\D/g, '')) {
+    if (selectedSourceType === 'vat_return' && activeSheet?.reportTaxpayerTin?.replace(/\D/g, '') !== workspace.tin.replace(/\D/g, '')) {
       setStatusMsg({ type: 'err', text: 'The TIN in the VAT report header does not match the active taxpayer. The workbook has not been imported.' });
       return;
     }
-    if (!mapping.salesCol) {
+    if (selectedSourceType === 'efris_sales' && !mapping.salesCol) {
       setStatusMsg({ type: 'err', text: 'Map the EFRIS sales amount column before importing.' });
+      return;
+    }
+    if (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null)) {
+      setStatusMsg({ type: 'err', text: 'One or more VAT periods have incomplete required sales categories. Review the workbook; incomplete periods cannot be imported as a complete annual sales figure.' });
       return;
     }
     if (previewRecords.length === 0) {
       setStatusMsg({
         type: 'err',
-        text: 'No EFRIS sales rows matched this taxpayer TIN and financial year. Check the Seller TIN mapping and the uploaded worksheet.',
+        text: 'No matching sales records were found. Check the taxpayer identity, reporting period and workbook structure.',
       });
       return;
     }
@@ -312,7 +316,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     {previewRecords.map((record) => (
                       <div key={record.id} className="rounded-md bg-slate-50 p-3">
                         <div className="text-xs text-slate-500">FY {record.financialYear}</div>
-                        <div className="mt-1 text-sm font-semibold tabular-nums text-slate-900">UGX {formatUgx(record.salesAmount)}</div>
+                        <div className="mt-1 text-sm font-semibold tabular-nums text-slate-900">UGX {record.salesAmount === null ? 'Incomplete' : formatUgx(record.salesAmount)}</div>
                         <div className="mt-1 text-xs text-slate-600">{record.recordCount} {selectedSourceType === 'vat_return' ? 'monthly VAT rows' : 'matched invoice rows'}</div>
                       </div>
                     ))}
@@ -323,7 +327,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <button
                   type="button"
                   onClick={handleImport}
-                  disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\\D/g, '') !== workspace.tin.replace(/\\D/g, ''))) || previewRecords.length === 0}
+                  disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\D/g, '') !== workspace.tin.replace(/\D/g, '') || previewRecords.some((record) => record.salesAmount === null))) || previewRecords.length === 0}
                   className="mt-3 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {selectedSourceType === 'vat_return' ? 'Import VAT sales summary' : 'Import matched EFRIS sales'}
