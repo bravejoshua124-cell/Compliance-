@@ -92,6 +92,14 @@ export interface ColumnMappingConfig {
   returnNumberCol: string;
   grossUpWhtSalesAt6Pct: boolean;
   vatStandardRatedSalesCol?: string;
+  vatZeroRatedLocalSalesCol?: string;
+  vatZeroRatedExportSalesCol?: string;
+  vatStandardRatedChargedSalesCol?: string;
+  vatStandardRatedDeemedSalesCol?: string;
+  vatStandardRatedChargedTaxCol?: string;
+  vatStandardRatedDeemedTaxCol?: string;
+  vatCapitalGoodsChargedSalesCol?: string;
+  vatCapitalGoodsDeemedSalesCol?: string;
   vatZeroRatedSalesCol?: string;
   vatExemptSalesCol?: string;
   vatCapitalGoodsSalesCol?: string;
@@ -111,6 +119,7 @@ export interface InspectedExternalSheet {
   rows: Array<Record<string, unknown>>;
   suggestedMapping: ColumnMappingConfig;
   detectedFys: string[];
+  reportTaxpayerTin?: string;
 }
 
 export interface InspectedExternalFile {
@@ -442,6 +451,45 @@ export function suggestExternalColumnMapping(
   return suggestMappingForHeaders(headers, sourceType);
 }
 
+function buildPeriodwiseVatRows(grid: unknown[][]): { headers: string[]; rows: Array<Record<string, unknown>>; reportTaxpayerTin?: string } | null {
+  const headerIndex = grid.findIndex((row) =>
+    row.some((cell) => /month[- ]year/i.test(String(cell ?? ''))) &&
+    row.some((cell) => /sr\.?\s*no/i.test(String(cell ?? '')))
+  );
+  if (headerIndex < 2) return null;
+  const metadataText = grid.slice(0, headerIndex).flat().map((v) => String(v ?? '')).join(' ');
+  const tinMatch = metadataText.match(/TIN\s*of\s*Taxpayer\s*[:\-]?\s*(\d{8,12})/i);
+  const headerRows = grid.slice(Math.max(0, headerIndex - 2), headerIndex + 1);
+  const width = Math.max(...headerRows.map((row) => row.length));
+  const headers: string[] = [];
+  const parentByCol: string[] = [];
+  for (let c = 0; c < width; c++) {
+    const parts: string[] = [];
+    for (const row of headerRows) {
+      const value = normalizeHeader(row[c]);
+      if (value) {
+        parts.push(value);
+        if (!/amount|tax|local|exports?|number|month-year/i.test(value)) parentByCol[c] = value;
+      } else if (parentByCol[c] && parts.length === 0) {
+        parts.push(parentByCol[c]);
+      }
+    }
+    const unique = [...new Set(parts)];
+    headers.push(unique.join(' ').replace(/\s+/g, ' ').trim() || `Column_${c + 1}`);
+  }
+  const rows: Array<Record<string, unknown>> = [];
+  for (let r = headerIndex + 1; r < grid.length; r++) {
+    const values = grid[r] || [];
+    if (!values.some((value) => String(value ?? '').trim() !== '')) continue;
+    const month = values[1];
+    if (!parseFlexibleDateToDmy(month)) continue;
+    const obj: Record<string, unknown> = {};
+    headers.forEach((header, c) => { obj[header] = values[c] ?? ''; });
+    rows.push(obj);
+  }
+  return rows.length ? { headers, rows, reportTaxpayerTin: tinMatch?.[1] } : null;
+}
+
 function buildRowsFrom2DGrid(grid: unknown[][]): {
   headers: string[];
   rows: Array<Record<string, unknown>>;
@@ -635,7 +683,10 @@ export async function inspectExternalFile(
     if (!ws) continue;
     const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
     if (grid.length < 2) continue;
-    const { headers, rows } = buildRowsFrom2DGrid(grid);
+    const periodwiseVat = buildPeriodwiseVatRows(grid);
+    const standardRows = periodwiseVat ? null : buildRowsFrom2DGrid(grid);
+    const headers = periodwiseVat?.headers ?? standardRows!.headers;
+    const rows = periodwiseVat?.rows ?? standardRows!.rows;
     if (rows.length === 0) continue;
 
     const inferredType =
@@ -661,6 +712,7 @@ export async function inspectExternalFile(
       rows,
       suggestedMapping: mapping,
       detectedFys: Array.from(fySet),
+      reportTaxpayerTin: periodwiseVat?.reportTaxpayerTin,
     });
   }
 
@@ -708,6 +760,11 @@ export function buildExternalRecordsFromSheet(params: {
     overrideFinancialYear !== 'AUTO'
       ? overrideFinancialYear
       : workspaceReturns[workspaceReturns.length - 1]?.metadata.financialYear || '2024/25';
+
+  if (sourceType === 'vat_return' && sheet.reportTaxpayerTin && activeTin &&
+    normalizeTinForMatch(sheet.reportTaxpayerTin) !== activeTin) {
+    return [];
+  }
 
   const grouped = new Map<
     string,
@@ -759,13 +816,26 @@ export function buildExternalRecordsFromSheet(params: {
     const salesRaw = mapping.salesCol ? toNumber(row[mapping.salesCol]) : null;
     const purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
     const taxRaw = mapping.taxCol ? toNumber(row[mapping.taxCol]) : null;
+    const vatChargedSales = mapping.vatStandardRatedChargedSalesCol ? toNumber(row[mapping.vatStandardRatedChargedSalesCol]) : null;
+    const vatDeemedSales = mapping.vatStandardRatedDeemedSalesCol ? toNumber(row[mapping.vatStandardRatedDeemedSalesCol]) : null;
     const vatColumns = {
-      standardRatedSales: mapping.vatStandardRatedSalesCol ? toNumber(row[mapping.vatStandardRatedSalesCol]) : null,
-      zeroRatedSales: mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
+      standardRatedSales: vatChargedSales !== null || vatDeemedSales !== null
+        ? (vatChargedSales ?? 0) + (vatDeemedSales ?? 0)
+        : mapping.vatStandardRatedSalesCol ? toNumber(row[mapping.vatStandardRatedSalesCol]) : null,
+      zeroRatedSales: mapping.vatZeroRatedLocalSalesCol || mapping.vatZeroRatedExportSalesCol
+        ? (mapping.vatZeroRatedLocalSalesCol ? toNumber(row[mapping.vatZeroRatedLocalSalesCol]) ?? 0 : 0) +
+          (mapping.vatZeroRatedExportSalesCol ? toNumber(row[mapping.vatZeroRatedExportSalesCol]) ?? 0 : 0)
+        : mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
       exemptSales: mapping.vatExemptSalesCol ? toNumber(row[mapping.vatExemptSalesCol]) : null,
-      capitalGoodsSales: mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
-      outputVat: mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
-      deemedSales: mapping.vatDeemedSalesCol ? toNumber(row[mapping.vatDeemedSalesCol]) : null,
+      capitalGoodsSales: mapping.vatCapitalGoodsChargedSalesCol || mapping.vatCapitalGoodsDeemedSalesCol
+        ? (mapping.vatCapitalGoodsChargedSalesCol ? toNumber(row[mapping.vatCapitalGoodsChargedSalesCol]) ?? 0 : 0) +
+          (mapping.vatCapitalGoodsDeemedSalesCol ? toNumber(row[mapping.vatCapitalGoodsDeemedSalesCol]) ?? 0 : 0)
+        : mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
+      outputVat: mapping.vatStandardRatedChargedTaxCol || mapping.vatStandardRatedDeemedTaxCol
+        ? (mapping.vatStandardRatedChargedTaxCol ? toNumber(row[mapping.vatStandardRatedChargedTaxCol]) ?? 0 : 0) +
+          (mapping.vatStandardRatedDeemedTaxCol ? toNumber(row[mapping.vatStandardRatedDeemedTaxCol]) ?? 0 : 0)
+        : mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
+      deemedSales: vatDeemedSales,
       localPurchases: mapping.vatLocalPurchasesCol ? toNumber(row[mapping.vatLocalPurchasesCol]) : null,
       importPurchases: mapping.vatImportPurchasesCol ? toNumber(row[mapping.vatImportPurchasesCol]) : null,
       inputVat: mapping.vatInputTaxCol ? toNumber(row[mapping.vatInputTaxCol]) : null,
@@ -777,7 +847,11 @@ export function buildExternalRecordsFromSheet(params: {
     const payeRemitted = sourceType === 'paye' && mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
     const hasPayeValues = sourceType === 'paye' && [payeGross, payeTaxable, taxRaw, payeRemitted].some((value) => value !== null);
 
-    const computedSales =
+    const vatComparableSales = sourceType === 'vat_return' &&
+      [vatColumns.zeroRatedSales, vatColumns.exemptSales, vatColumns.standardRatedSales].some((value) => value !== null)
+      ? (vatColumns.zeroRatedSales ?? 0) + (vatColumns.exemptSales ?? 0) + (vatColumns.standardRatedSales ?? 0)
+      : null;
+    const computedSales = sourceType === 'vat_return' ? vatComparableSales :
       salesRaw !== null
         ? salesRaw
         : mapping.grossUpWhtSalesAt6Pct && taxRaw !== null
