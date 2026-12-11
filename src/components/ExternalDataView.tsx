@@ -983,69 +983,77 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </section>
       )}
 
-      {/* Uploaded Datasets Register */}
-      <div className="border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
-          Uploaded External & Third-Party Datasets ({externalRecords.length})
+      {/* Evidence files register */}
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Evidence added to this examination</h3>
+            <p className="mt-0.5 text-xs text-slate-500">Review the files already attached to this taxpayer.</p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{externalRecords.length} files / summaries</span>
         </div>
         {externalRecords.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500">
-            No VAT, EFRIS, IFMIS, WHT, or PAYE files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to examine declarations against third-party evidence.
+          <div className="p-6 text-center">
+            <FileSpreadsheet className="mx-auto h-8 w-8 text-slate-300" />
+            <p className="mt-2 text-sm font-medium text-slate-800">No evidence has been added yet</p>
+            <p className="mt-1 text-xs text-slate-500">Start by adding a VAT return, EFRIS report, IFMIS payment schedule or WHT report for {workspace.name}.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                  <th className="px-3 py-2 font-semibold">Source Type</th>
-                  <th className="px-3 py-2 font-semibold">FY</th>
-                  <th className="px-3 py-2 font-semibold">File / Entry</th>
-                  <th className="px-3 py-2 text-right font-semibold">Sales / Receipts (UGX)</th>
-                  <th className="px-3 py-2 text-right font-semibold">Purchases / Expenses (UGX)</th>
-                  <th className="px-3 py-2 text-right font-semibold">Tax / WHT (UGX)</th>
-                  <th className="px-3 py-2 font-semibold">Coverage</th>
-                  <th className="px-3 py-2 text-right font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {externalRecords.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                      {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
-                    </td>
-                    <td className="px-3 py-2 font-mono">{rec.financialYear}</td>
-                    <td className="px-3 py-2 text-slate-700">
-                      <div>{rec.fileName}</div>
-                      {rec.notes && <div className="text-[11px] text-slate-500">{rec.notes}</div>}
-                      {rec.transactionRowsTruncated && <div className="text-[11px] text-amber-700">Transaction review limited to 5,000 rows for this FY</div>}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num">
-                      {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-slate-600">{rec.periodCoverage}</td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteExternalRecord(rec.id)}
-                        className="inline-flex items-center gap-1 rounded border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2">
+            {externalRecords.map((rec) => (
+              <article key={rec.id} className="rounded-lg border border-slate-200 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">{EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}</span>
+                      <span className="text-xs font-semibold text-slate-700">FY {rec.financialYear}</span>
+                    </div>
+                    <h4 className="mt-2 break-words text-xs font-semibold text-slate-900">{rec.fileName}</h4>
+                    <p className="mt-1 text-[11px] text-slate-500">{rec.periodCoverage} · {rec.recordCount} rows</p>
+                    {rec.notes && <p className="mt-1 text-[11px] text-slate-600">{rec.notes}</p>}
+                    {rec.transactionRowsTruncated && <p className="mt-1 text-[11px] text-amber-700">Detailed matching is limited to 5,000 rows for this financial year.</p>}
+                  </div>
+                  <button type="button" onClick={() => onDeleteExternalRecord(rec.id)} className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700" aria-label={`Remove ${rec.fileName}`}>
+                    <Trash2 className="h-3 w-3" /> Remove
+                  </button>
+                </div>
+                {rec.sourceType === 'vat_return' && rec.vatBreakdown ? (
+                  <details className="mt-3 border-t border-slate-100 pt-2">
+                    <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">View VAT category totals</summary>
+                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                      {([
+                        ['Standard-rated sales', rec.vatBreakdown.standardRatedSales],
+                        ['Zero-rated sales', rec.vatBreakdown.zeroRatedSales],
+                        ['Exempt sales', rec.vatBreakdown.exemptSales],
+                        ['Capital goods sold', rec.vatBreakdown.capitalGoodsSales],
+                        ['Output VAT', rec.vatBreakdown.outputVat],
+                        ['Deemed sales', rec.vatBreakdown.deemedSales],
+                        ['Local purchases', rec.vatBreakdown.localPurchases],
+                        ['Imported purchases', rec.vatBreakdown.importPurchases],
+                        ['Input VAT', rec.vatBreakdown.inputVat],
+                        ['Imported services', rec.vatBreakdown.importedServices],
+                      ] as const).map(([label, value]) => <div key={label} className="flex justify-between gap-2"><span className="text-slate-500">{label}</span><strong className="text-right tabular-nums text-slate-800">{value == null ? '—' : formatUgx(value)}</strong></div>)}
+                    </div>
+                  </details>
+                ) : rec.sourceType === 'paye' && rec.payeSummary ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px]">
+                    <div><span className="text-slate-500">Gross pay</span><strong className="block text-slate-800">{rec.payeSummary.grossEmoluments == null ? '—' : formatUgx(rec.payeSummary.grossEmoluments)}</strong></div>
+                    <div><span className="text-slate-500">PAYE deducted</span><strong className="block text-slate-800">{rec.payeSummary.taxDeducted == null ? '—' : formatUgx(rec.payeSummary.taxDeducted)}</strong></div>
+                    <div><span className="text-slate-500">PAYE remitted</span><strong className="block text-slate-800">{rec.payeSummary.taxRemitted == null ? '—' : formatUgx(rec.payeSummary.taxRemitted)}</strong></div>
+                    <div><span className="text-slate-500">Employees / rows</span><strong className="block text-slate-800">{rec.payeSummary.employeeCount}</strong></div>
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-[11px] sm:grid-cols-3">
+                    <div><span className="text-slate-500">Sales / payments</span><strong className="block text-slate-800">{rec.salesAmount == null ? '—' : 'UGX ' + formatUgx(rec.salesAmount)}</strong></div>
+                    <div><span className="text-slate-500">Purchases / expenses</span><strong className="block text-slate-800">{rec.purchasesAmount == null ? '—' : 'UGX ' + formatUgx(rec.purchasesAmount)}</strong></div>
+                    <div><span className="text-slate-500">Tax deducted / charged</span><strong className="block text-slate-800">{rec.taxAmount == null ? '—' : 'UGX ' + formatUgx(rec.taxAmount)}</strong></div>
+                  </div>
+                )}
+              </article>
+            ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };
