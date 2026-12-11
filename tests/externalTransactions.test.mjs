@@ -581,3 +581,50 @@ test('IFMIS supplier payment report preserves FDN and paid-amount evidence witho
   assert.equal(allTransactions[1].ifmisFdn, '');
   assert.equal(allTransactions[1].amount, 1000000);
 });
+
+
+test('EFRIS purchases import is restricted to the active taxpayer as buyer and retains supplier evidence', async () => {
+  const csv = [
+    'Financial Year,Invoice Date,Buyer TIN,Buyer Name,FDN / Invoice No,Supplier TIN,Supplier Name,EFRIS Purchases Amount (UGX),Input VAT (UGX)',
+    '2024/25,10/08/2024,1000358204,Example Taxpayer Ltd,FDN-1,1000000001,Supplier One,1000000,180000',
+    '2024/25,11/08/2024,1000999999,Other Buyer Ltd,FDN-2,1000000002,Supplier Two,2000000,360000',
+    '2024/25,12/08/2024,,Unknown Buyer,FDN-3,1000000003,Supplier Three,3000000,540000',
+  ].join('\\n');
+  const file = new File([csv], 'efris-purchases.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, [], 'efris_purchases');
+  const sheet = inspected.sheets[0];
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'efris_purchases',
+    sheet,
+    mapping: sheet.suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].purchasesAmount, 1000000);
+  assert.equal(records[0].transactionRows?.length, 1);
+  assert.equal(records[0].transactionRows?.[0].counterpartyTin, '1000000001');
+  assert.equal(records[0].transactionRows?.[0].counterpartyName, 'Supplier One');
+});
+
+test('VAT purchase comparison basis is local plus import purchases and excludes input VAT', async () => {
+  const csv = [
+    'Financial Year,Local Purchases,Import Purchases,Input VAT',
+    '2024/25,120000000,30000000,27000000',
+  ].join('\\n');
+  const file = new File([csv], 'vat-purchases.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, [], 'vat_return');
+  const sheet = inspected.sheets[0];
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet,
+    mapping: sheet.suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].purchasesAmount, 150000000);
+  assert.equal(records[0].vatBreakdown?.inputVat, 27000000);
+});
