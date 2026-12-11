@@ -776,11 +776,6 @@ export function buildExternalRecordsFromSheet(params: {
       ? overrideFinancialYear
       : workspaceReturns[workspaceReturns.length - 1]?.metadata.financialYear || '2024/25';
 
-  if (sourceType === 'vat_return' && sheet.reportTaxpayerTin && activeTin &&
-    normalizeTinForMatch(sheet.reportTaxpayerTin) !== activeTin) {
-    return [];
-  }
-
   const grouped = new Map<
     string,
     {
@@ -802,6 +797,11 @@ export function buildExternalRecordsFromSheet(params: {
   >();
 
   const activeTin = normalizeTinForMatch(activeTaxpayerTin);
+  if (sourceType === 'vat_return' && sheet.reportTaxpayerTin && activeTin &&
+    normalizeTinForMatch(sheet.reportTaxpayerTin) !== activeTin) {
+    return [];
+  }
+
   const workspaceTins = new Set(
     (activeTin ? [activeTin] : workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin))).filter(Boolean)
   );
