@@ -19,6 +19,20 @@ import type { StandardCheckStatus } from './financialStatementsEngine';
 
 const TOLERANCE = 1.0; // UGX 1.00 rounding tolerance; <= 1.00 flagged only as minor precision variance if > 0.01
 
+/** Only complete accounting periods with near-equal duration should drive year-on-year trend risks. */
+export function areComparableFullYearPeriods(
+  previous: Pick<ParsedReturn, 'metadata'>,
+  current: Pick<ParsedReturn, 'metadata'>,
+): boolean {
+  const previousDays = getPeriodDurationDays(previous.metadata.periodFrom, previous.metadata.periodTo);
+  const currentDays = getPeriodDurationDays(current.metadata.periodFrom, current.metadata.periodTo);
+  return previousDays !== null
+    && currentDays !== null
+    && previousDays >= 330
+    && currentDays >= 330
+    && Math.abs(previousDays - currentDays) <= 35;
+}
+
 export function getPeriodDurationDays(fromStr: string, toStr: string): number | null {
   const parseDmy = (s: string): number | null => {
     const m = s.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -2351,6 +2365,9 @@ export function runRiskAnalysis(
         suggestedVerification: 'Compare monthly run-rates across periods',
       });
     }
+
+    // Do not generate trend-based risk flags from stub, incomplete or materially unequal periods.
+    if (!areComparableFullYearPeriods(prev, curr)) continue;
 
     // B. Inventory growth vs Sales growth
     if (
