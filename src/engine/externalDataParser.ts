@@ -250,7 +250,7 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
     return 'ifmis';
   }
-  if (/efris|fiscal|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
+  if (/efris|fiscal|fisical|fdn|device\\s*no|invoice\\s*kind/i.test(combined)) {
     if (/purchas|supplier|vendor|buyer\s*tin|input|expense/i.test(combined) && !/sales|output|turnover/i.test(combined)) {
       return 'efris_purchases';
     }
@@ -297,7 +297,15 @@ function suggestMappingForHeaders(
     /period\s*to/i,
     /period/i,
   ]);
-  const salesCol = findBestHeaderCol(headers, [
+  const efrisSalesCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [
+        /^net\s*amount\s*ugx\s*\+\s*led\s*payable$/i,
+        /net\s*amount.*led\s*payable/i,
+        /efris\s*sales\s*amount/i,
+        /net\s*amount/i,
+      ])
+    : '';
+  const salesCol = efrisSalesCol || findBestHeaderCol(headers, [
     /vat\s*sales/i,
     /efris\s*sales/i,
     /total\s*sales/i,
@@ -673,6 +681,7 @@ export function buildExternalRecordsFromSheet(params: {
   sheet: InspectedExternalSheet;
   mapping: ColumnMappingConfig;
   workspaceReturns: ParsedReturn[];
+  activeTaxpayerTin?: string;
   overrideFinancialYear?: string; // if 'AUTO', group rows by detected FY; otherwise force specific FY
   notes?: string;
 }): ExternalSummaryRecord[] {
@@ -682,6 +691,7 @@ export function buildExternalRecordsFromSheet(params: {
     sheet,
     mapping,
     workspaceReturns,
+    activeTaxpayerTin,
     overrideFinancialYear = 'AUTO',
     notes,
   } = params;
@@ -710,9 +720,10 @@ export function buildExternalRecordsFromSheet(params: {
     }
   >();
 
-  const workspaceTins = new Set(
-    workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin)).filter(Boolean)
-  );
+  const workspaceTins = new Set([
+    ...workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin)),
+    normalizeTinForMatch(activeTaxpayerTin),
+  ].filter(Boolean));
 
   for (const [rowIndex, row] of sheet.rows.entries()) {
     // Third-party schedules can contain many taxpayers. Only import rows whose
@@ -720,7 +731,10 @@ export function buildExternalRecordsFromSheet(params: {
     const sourceTaxpayerTin = mapping.taxpayerTinCol
       ? normalizeTinForMatch(row[mapping.taxpayerTinCol])
       : '';
-    if (workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
+    if (sourceType === 'efris_sales' && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
+      continue;
+    }
+    if (sourceType !== 'efris_sales' && workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
       continue;
     }
 
@@ -1044,9 +1058,9 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
     efris_sales: {
       name: 'URA_EFRIS_Sales_Template.csv',
       csv: [
-        'Financial Year,Invoice Date,FDN / Invoice No,Buyer Name,EFRIS Sales Amount (UGX),Output VAT (UGX)',
-        '2024/25,15/08/2024,FDN-2024-001,Ministry of Health,180000000,32400000',
-        '2024/25,20/09/2024,FDN-2024-002,City Pharmacy Ltd,95000000,17100000',
+        'Financial Year,Seller TIN,Legal Name,Invoice Date,FDN / Invoice No,Buyer TIN,Buyer Name,EFRIS Sales Amount (UGX),Output VAT (UGX)',
+        '2024/25,1000358204,Example Taxpayer Ltd,15/08/2024,FDN-2024-001,1000000001,Ministry of Health,180000000,32400000',
+        '2024/25,1000358204,Example Taxpayer Ltd,20/09/2024,FDN-2024-002,1000000002,City Pharmacy Ltd,95000000,17100000',
       ].join('\n'),
     },
     efris_purchases: {
