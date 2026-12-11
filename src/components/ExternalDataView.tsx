@@ -332,8 +332,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <div className="font-semibold text-sm text-slate-900">EFRIS invoices</div>
                 <p className="mt-1 text-xs text-slate-600">Invoices issued to customers or received from suppliers.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setSelectedSourceType('efris_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Sales issued</button>
-                  <button type="button" onClick={() => setSelectedSourceType('efris_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Purchases received</button>
+                  <button type="button" onClick={() => setSelectedSourceType('efris_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Sales invoices issued</button>
+                  <button type="button" onClick={() => setSelectedSourceType('efris_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'efris_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Purchase invoices received</button>
                 </div>
               </div>
               <button type="button" onClick={() => setSelectedSourceType('ifmis')} className={`rounded-lg border p-4 text-left transition-colors ${selectedSourceType === 'ifmis' ? 'border-blue-700 bg-blue-50 ring-1 ring-blue-700' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
@@ -345,8 +345,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <div className="font-semibold text-sm text-slate-900">Withholding tax (WHT)</div>
                 <p className="mt-1 text-xs text-slate-600">Payments where tax was withheld by a customer or from a supplier.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setSelectedSourceType('wht_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Customer withheld</button>
-                  <button type="button" onClick={() => setSelectedSourceType('wht_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>Supplier payments</button>
+                  <button type="button" onClick={() => setSelectedSourceType('wht_sales')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_sales' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>WHT received</button>
+                  <button type="button" onClick={() => setSelectedSourceType('wht_purchases')} className={`rounded-md px-3 py-1.5 text-xs font-medium ${selectedSourceType === 'wht_purchases' ? 'bg-blue-800 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>WHT deducted from suppliers</button>
                 </div>
               </div>
             </div>
@@ -356,12 +356,12 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             </div>
             {selectedSourceType === 'paye' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-                <strong>PAYE examination caution:</strong> map employer TIN, employee TIN/name, gross emoluments, taxable pay, PAYE deducted and PAYE remitted separately. The application compares reported payroll totals and remittances; it does not recalculate statutory PAYE liability or infer employee tax bands, residence, benefits or reliefs.
+                <strong>PAYE note:</strong> the imported figures are reported payroll totals. The application checks payroll totals and remittances but does not calculate each employee’s statutory PAYE liability.
               </div>
             )}
             {selectedSourceType === 'vat_return' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
-                <strong>VAT mapping caution:</strong> confirm the original report headers before importing. Map sales, purchases and tax amounts to their correct separate columns; do not treat VAT/tax columns as turnover or combine standard-rated, zero-rated and exempt categories without confirming the intended comparison basis. The resulting comparison is only as reliable as the selected mapping.
+                <strong>Check the VAT columns:</strong> standard-rated, zero-rated and exempt sales are different categories. Keep sales values separate from VAT amounts and purchase values. If the report headings are unclear, do not guess.
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
