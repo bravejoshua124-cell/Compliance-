@@ -147,7 +147,7 @@ test.describe('URA analysis application', () => {
       'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx',
       `2024/25,05/11/2024,${taxpayerTin},DUCTUS PHARMACEUTICALS LIMITED,1000211109,UNHCR,FDN-001,100000000,0,100000000,18000000`,
     ].join('\n');
-    await page.locator('section').filter({ hasText: 'Upload supporting sales' }).locator('input[type="file"]').setInputFiles({
+    await page.locator('section').filter({ hasText: 'Upload supporting evidence' }).locator('input[type="file"]').setInputFiles({
       name: 'efris-sales-extract.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(csv),
