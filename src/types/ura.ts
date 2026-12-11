@@ -360,7 +360,8 @@ export type ExternalSourceType =
   | 'efris_purchases'
   | 'ifmis'
   | 'wht_sales'
-  | 'wht_purchases';
+  | 'wht_purchases'
+  | 'paye';
 
 export interface ExternalDataSampleRow {
   period?: string;
@@ -407,6 +408,14 @@ export interface VatReturnBreakdown {
   importedServices: number | null;
 }
 
+export interface PayeSummaryBreakdown {
+  grossEmoluments: number | null;
+  taxablePay: number | null;
+  taxDeducted: number | null;
+  taxRemitted: number | null;
+  employeeCount: number;
+}
+
 export interface ExternalSummaryRecord {
   id: string;
   sourceType: ExternalSourceType;
@@ -425,6 +434,8 @@ export interface ExternalSummaryRecord {
   transactionRowsTruncated?: boolean;
   /** Separate VAT return bases retained independently; never summed into generic sales/purchases. */
   vatBreakdown?: VatReturnBreakdown;
+  /** Payroll totals retained separately; PAYE liability is not recalculated from incomplete employee data. */
+  payeSummary?: PayeSummaryBreakdown;
 }
 
 export interface TaxpayerWorkspace {

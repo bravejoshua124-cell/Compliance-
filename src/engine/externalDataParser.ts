@@ -65,6 +65,14 @@ export const EXTERNAL_SOURCE_CATALOG: Record<ExternalSourceType, ExternalSourceM
     tracksSales: false,
     tracksPurchases: true,
   },
+  paye: {
+    type: 'paye',
+    label: 'PAYE Payroll & Remittance Schedule',
+    shortLabel: 'PAYE Payroll',
+    description: 'Employer payroll records used to compare gross emoluments with P&L staff costs and verify tax deducted against remittances.',
+    tracksSales: false,
+    tracksPurchases: false,
+  },
 };
 
 export interface ColumnMappingConfig {
@@ -93,6 +101,8 @@ export interface ColumnMappingConfig {
   vatImportPurchasesCol?: string;
   vatInputTaxCol?: string;
   vatImportedServicesCol?: string;
+  payeGrossPayCol?: string;
+  payeTaxablePayCol?: string;
 }
 
 export interface InspectedExternalSheet {
@@ -231,6 +241,9 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (hasWhtSource) {
     return /purchase|payables|supplier\s*payments/i.test(fileName) ? 'wht_purchases' : 'wht_sales';
   }
+  if (/paye|pay\s*as\s*you\s*earn|payroll/i.test(combined) && /employee|gross\s*pay|emoluments|taxable\s*pay/i.test(combined)) {
+    return 'paye';
+  }
   if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
@@ -326,7 +339,9 @@ function suggestMappingForHeaders(
     /tax\s*amount/i,
     /\bvat\b/i,
   ]);
-  const counterpartyCol = sourceType === 'wht_sales'
+  const counterpartyCol = sourceType === 'paye'
+    ? findBestHeaderCol(headers, [/employee\s*name/i, /^employee$/i, /staff\s*name/i])
+    : sourceType === 'wht_sales'
     ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i, /tax\s*payer\s*name/i, /withholding\s*agent/i])
     : sourceType === 'wht_purchases'
     ? findBestHeaderCol(headers, [/^supplier\s*name$/i, /supplier|vendor|payee/i])
@@ -336,9 +351,11 @@ function suggestMappingForHeaders(
     ? findBestHeaderCol(headers, [/legal\s*name/i, /seller|supplier|vendor/i])
     : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
-    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no/i,
+    /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no|employee\s*(number|id)/i,
   ]);
-  const taxpayerTinCol = sourceType === 'efris_sales'
+  const taxpayerTinCol = sourceType === 'paye'
+    ? findBestHeaderCol(headers, [/employer\s*tin/i, /employer\s*identification\s*number/i, /taxpayer\s*tin/i])
+    : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
     : sourceType === 'efris_purchases'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
@@ -347,7 +364,9 @@ function suggestMappingForHeaders(
     : sourceType === 'wht_purchases'
     ? findBestHeaderCol(headers, [/taxpayer\s*identification\s*number/i, /^taxpayer\s*tin$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*tin|supplier\s*tin|seller\s*tin/i]);
-  const taxpayerNameCol = sourceType === 'efris_sales'
+  const taxpayerNameCol = sourceType === 'paye'
+    ? findBestHeaderCol(headers, [/employer\s*name/i, /employer\s*legal\s*name/i])
+    : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/^legal\s*name$/i, /seller\s*name/i])
     : sourceType === 'efris_purchases'
     ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer\s*name/i])
@@ -356,7 +375,9 @@ function suggestMappingForHeaders(
     : sourceType === 'wht_purchases'
     ? findBestHeaderCol(headers, [/^taxpayer\s*name$/i])
     : findBestHeaderCol(headers, [/taxpayer\s*name|supplier\s*name|seller\s*name/i]);
-  const counterpartyTinCol = sourceType === 'efris_sales'
+  const counterpartyTinCol = sourceType === 'paye'
+    ? findBestHeaderCol(headers, [/employee\s*tin/i, /employee\s*identification\s*number/i, /employee\s*nin/i])
+    : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/taxpayer\s*buyer\s*tin/i, /^buyer\s*tin$/i])
     : sourceType === 'efris_purchases'
     ? findBestHeaderCol(headers, [/^seller\s*tin$/i, /supplier\s*identification\s*number/i])
@@ -367,6 +388,8 @@ function suggestMappingForHeaders(
     : findBestHeaderCol(headers, [/counterparty\s*tin|buyer\s*tin|supplier\s*tin/i]);
   const taxRateCol = findBestHeaderCol(headers, [/^tax\s*rate$/i, /wht\s*rate/i, /withholding\s*rate/i]);
   const taxRemittedCol = findBestHeaderCol(headers, [/tax\s*remitted/i, /amount\s*remitted/i]);
+  const payeGrossPayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/gross\s*emoluments/i, /gross\s*pay/i, /total\s*emoluments/i]) : '';
+  const payeTaxablePayCol = sourceType === 'paye' ? findBestHeaderCol(headers, [/taxable\s*pay/i, /chargeable\s*pay/i]) : '';
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
 
@@ -398,6 +421,8 @@ function suggestMappingForHeaders(
     vatImportPurchasesCol: isVat ? findBestHeaderCol(headers, [/import.*purchases/i, /purchases.*import/i]) : '',
     vatInputTaxCol: isVat ? findBestHeaderCol(headers, [/input[\s_-]*vat/i, /vat[\s_-]*on[\s_-]*purchases/i]) : '',
     vatImportedServicesCol: isVat ? findBestHeaderCol(headers, [/imported[\s_-]*services/i]) : '',
+    payeGrossPayCol,
+    payeTaxablePayCol,
   };
 }
 
@@ -681,6 +706,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactions: import('../types/ura').ExternalTransactionRecord[];
       transactionsTruncated: boolean;
       vatBreakdown: import('../types/ura').VatReturnBreakdown;
+      payeSummary: import('../types/ura').PayeSummaryBreakdown;
     }
   >();
 
@@ -724,6 +750,10 @@ export function buildExternalRecordsFromSheet(params: {
       importedServices: mapping.vatImportedServicesCol ? toNumber(row[mapping.vatImportedServicesCol]) : null,
     };
     const hasVatValues = Object.values(vatColumns).some((value) => value !== null);
+    const payeGross = sourceType === 'paye' && mapping.payeGrossPayCol ? toNumber(row[mapping.payeGrossPayCol]) : null;
+    const payeTaxable = sourceType === 'paye' && mapping.payeTaxablePayCol ? toNumber(row[mapping.payeTaxablePayCol]) : null;
+    const payeRemitted = sourceType === 'paye' && mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
+    const hasPayeValues = sourceType === 'paye' && [payeGross, payeTaxable, taxRaw, payeRemitted].some((value) => value !== null);
 
     const computedSales =
       salesRaw !== null
@@ -733,7 +763,7 @@ export function buildExternalRecordsFromSheet(params: {
         : null;
 
     // Skip rows with no monetary data at all
-    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues) continue;
+    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues && !hasPayeValues) continue;
 
     let grp = grouped.get(fy);
     if (!grp) {
@@ -754,6 +784,7 @@ export function buildExternalRecordsFromSheet(params: {
           capitalGoodsSales: null, outputVat: null, deemedSales: null,
           localPurchases: null, importPurchases: null, inputVat: null, importedServices: null,
         },
+        payeSummary: { grossEmoluments: null, taxablePay: null, taxDeducted: null, taxRemitted: null, employeeCount: 0 },
       };
       grouped.set(fy, grp);
     }
@@ -775,6 +806,15 @@ export function buildExternalRecordsFromSheet(params: {
       if (value !== null) {
         grp.vatBreakdown[key] = Number(((grp.vatBreakdown[key] ?? 0) + value).toFixed(2));
       }
+    }
+    if (sourceType === 'paye') {
+      if (payeGross !== null) grp.payeSummary.grossEmoluments = Number(((grp.payeSummary.grossEmoluments ?? 0) + payeGross).toFixed(2));
+      if (payeTaxable !== null) grp.payeSummary.taxablePay = Number(((grp.payeSummary.taxablePay ?? 0) + payeTaxable).toFixed(2));
+      if (taxRaw !== null) grp.payeSummary.taxDeducted = Number(((grp.payeSummary.taxDeducted ?? 0) + taxRaw).toFixed(2));
+      if (payeRemitted !== null) grp.payeSummary.taxRemitted = Number(((grp.payeSummary.taxRemitted ?? 0) + payeRemitted).toFixed(2));
+      const employeeTin = mapping.counterpartyTinCol ? String(row[mapping.counterpartyTinCol] ?? '').trim() : '';
+      const employeeName = mapping.counterpartyCol ? String(row[mapping.counterpartyCol] ?? '').trim() : '';
+      if (employeeTin || employeeName || payeGross !== null || payeTaxable !== null) grp.payeSummary.employeeCount += 1;
     }
     grp.count += 1;
 
@@ -799,13 +839,17 @@ export function buildExternalRecordsFromSheet(params: {
     }
 
     if (sourceType !== 'vat_return' && grp.transactions.length < 5000) {
-      const sourceAmount = sourceType === 'wht_sales' || sourceType === 'ifmis'
+      const sourceAmount = sourceType === 'paye'
+        ? payeGross
+        : sourceType === 'wht_sales' || sourceType === 'ifmis'
         ? computedSales
         : sourceType === 'wht_purchases' || sourceType === 'efris_purchases'
         ? purchRaw
         : computedSales ?? purchRaw;
       const isSalesSource = sourceType === 'efris_sales' || sourceType === 'wht_sales' || sourceType === 'ifmis';
-      const baseAmount = sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
+      const baseAmount = sourceType === 'paye'
+        ? payeGross
+        : sourceType === 'efris_purchases' || sourceType === 'wht_purchases'
         ? purchRaw : computedSales;
       const taxpayerTinCol = mapping.taxpayerTinCol;
       const counterpartyTinCol = mapping.counterpartyTinCol;
@@ -814,7 +858,7 @@ export function buildExternalRecordsFromSheet(params: {
       const normalizedDate = parseFlexibleDateToDmy(rawDate);
       const taxRate = mapping.taxRateCol ? toNumber(row[mapping.taxRateCol]) : null;
       const remitted = mapping.taxRemittedCol ? toNumber(row[mapping.taxRemittedCol]) : null;
-      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases') ? taxRaw : null;
+      const taxDeducted = (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'paye') ? taxRaw : null;
       grp.transactions.push({
         id: `exttxn_${fileName}_${rowIndex + 2}`,
         sourceType,
@@ -827,8 +871,8 @@ export function buildExternalRecordsFromSheet(params: {
         reference: mapping.refCol ? String(row[mapping.refCol] ?? '').trim() : '',
         returnNumber: mapping.returnNumberCol ? String(row[mapping.returnNumberCol] ?? '').trim() : '',
         amount: sourceAmount,
-        netAmount: sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
-        grossAmount: (sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
+        netAmount: sourceType === 'paye' ? payeTaxable : sourceType === 'efris_sales' || sourceType === 'efris_purchases' ? baseAmount : null,
+        grossAmount: (sourceType === 'paye' || sourceType === 'wht_sales' || sourceType === 'wht_purchases' || sourceType === 'ifmis')
           ? baseAmount
           : baseAmount !== null && taxRaw !== null ? Number((baseAmount + taxRaw).toFixed(2)) : baseAmount,
         taxAmount: taxRaw,
@@ -980,6 +1024,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactionRows: g.transactions,
       transactionRowsTruncated: g.transactionsTruncated,
       vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
+      payeSummary: sourceType === 'paye' ? g.payeSummary : undefined,
     });
   }
 
@@ -1036,6 +1081,15 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
         '2024/25,30/09/2024,PV-2024-28,TransAfrica Hauliers,64000000,3840000',
       ].join('\n'),
     },
+    paye: {
+      name: 'URA_PAYE_Payroll_Template.csv',
+      csv: [
+        'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
+        '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+        '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000002,Sample Employee 2,EMP-002,3200000,3000000,540000,540000',
+      ].join('\n'),
+    },
+
   };
 
   const tpl = templates[sourceType];

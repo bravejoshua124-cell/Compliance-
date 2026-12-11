@@ -133,4 +133,29 @@ test.describe('URA analysis application', () => {
     await page.screenshot({ path: 'test-results/examination-working-paper.png', fullPage: true });
   });
 
+
+  test('imports PAYE payroll evidence with separate gross, taxable, deducted and remitted totals', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Upload third-party data' }).click();
+    await page.getByRole('button', { name: 'PAYE Payroll' }).click();
+    await expect(page.getByText(/PAYE examination caution/)).toBeVisible();
+
+    const csv = [
+      'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
+      '2024/25,31/07/2024,,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+    ].join('\n');
+    await page.locator('input[type="file"]').last().setInputFiles({
+      name: 'paye-payroll.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv),
+    });
+
+    await expect(page.getByText('PAYE payroll fields')).toBeVisible();
+    await expect(page.getByText('PAYE payroll totals — separate bases')).toBeVisible();
+    await expect(page.getByText('4,500,000').first()).toBeVisible();
+    await expect(page.getByText('4,200,000').first()).toBeVisible();
+    await expect(page.getByText('850,000').first()).toBeVisible();
+  });
+
 });

@@ -48,6 +48,7 @@ const SOURCE_ORDER: ExternalSourceType[] = [
   'ifmis',
   'wht_sales',
   'wht_purchases',
+  'paye',
 ];
 
 export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
@@ -155,7 +156,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     if (previewAggregated.length === 0) {
       setStatusMsg({
         type: 'err',
-        text: 'No numeric sales, purchases, or tax amounts were matched with the current column mapping.',
+        text: 'No numeric sales, purchase, VAT, tax, or payroll amounts were matched with the current column mapping.',
       });
       return;
     }
@@ -225,7 +226,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   if (!workspace) {
     return (
       <div className="border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-        Upload taxpayer Income Tax returns first before attaching VAT, EFRIS, IFMIS, or WHT verification schedules.
+        Upload taxpayer Income Tax returns first before attaching VAT, EFRIS, IFMIS, WHT, or PAYE verification schedules.
       </div>
     );
   }
@@ -305,7 +306,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               Upload External Declarations & Third-Party Schedules
             </h3>
             <p className="text-xs text-slate-500">
-              Cross-verify Income Tax P&L Sales, Purchases, and Claimed Expenses against VAT, EFRIS, IFMIS, and WHT records.
+              Cross-verify Income Tax declarations against VAT, EFRIS, IFMIS, WHT, and PAYE records.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded border border-slate-200 bg-white p-0.5 text-xs">
@@ -323,7 +324,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <button
               type="button"
               onClick={() => setEntryTab('manual')}
-              className={`rounded px-3 py-1 font-medium whitespace-nowrap ${
+              disabled={selectedSourceType === 'paye'}
+              className={`rounded px-3 py-1 font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${
                 entryTab === 'manual'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-900'
@@ -338,7 +340,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           {/* Source Type Selector */}
           <div>
             <div className="mb-2 text-xs font-medium text-slate-700">1. Select Data Source</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
               {SOURCE_ORDER.map((srcType) => {
                 const meta = EXTERNAL_SOURCE_CATALOG[srcType];
                 const active = selectedSourceType === srcType;
@@ -348,6 +350,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedSourceType(srcType);
+                      if (srcType === 'paye') setEntryTab('upload');
                       if (activeSheet && mapping) {
                         setMapping((prev) =>
                           prev
@@ -372,7 +375,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                         active ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
-                      {meta.tracksSales && meta.tracksPurchases
+                      {srcType === 'paye'
+                        ? 'Employment / PAYE'
+                        : meta.tracksSales && meta.tracksPurchases
                         ? 'Sales & Purchases'
                         : meta.tracksSales
                         ? 'Sales Verification'
@@ -382,6 +387,11 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 );
               })}
             </div>
+            {selectedSourceType === 'paye' && (
+              <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+                <strong>PAYE examination caution:</strong> map employer TIN, employee TIN/name, gross emoluments, taxable pay, PAYE deducted and PAYE remitted separately. The application compares reported payroll totals and remittances; it does not recalculate statutory PAYE liability or infer employee tax bands, residence, benefits or reliefs.
+              </div>
+            )}
             {selectedSourceType === 'vat_return' && (
               <div role="note" className="mt-3 border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
                 <strong>VAT mapping caution:</strong> confirm the original report headers before importing. Map sales, purchases and tax amounts to their correct separate columns; do not treat VAT/tax columns as turnover or combine standard-rated, zero-rated and exempt categories without confirming the intended comparison basis. The resulting comparison is only as reliable as the selected mapping.
@@ -589,6 +599,27 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </select>
                     </div>
 
+                    {selectedSourceType === 'paye' && (
+                      <div className="sm:col-span-2 lg:col-span-4 border-t border-slate-200 pt-3">
+                        <div className="mb-2 font-semibold text-slate-800">PAYE payroll fields</div>
+                        <p className="mb-3 text-[11px] text-slate-500">Map gross emoluments and taxable pay separately. Employer TIN and employee identifiers are retained to support taxpayer and employee-level traceability.</p>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {([
+                            ['payeGrossPayCol', 'Gross emoluments / gross pay'],
+                            ['payeTaxablePayCol', 'Taxable pay'],
+                          ] as const).map(([key, label]) => (
+                            <div key={key}>
+                              <label className="block font-medium text-slate-700">{label} column</label>
+                              <select value={mapping[key] || ''} onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })} className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5">
+                                <option value="">-- Not mapped --</option>
+                                {activeSheet.headers.map((header) => <option key={header} value={header}>{header}</option>)}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {selectedSourceType === 'vat_return' && (
                       <div className="sm:col-span-2 lg:col-span-4 border-t border-slate-200 pt-3">
                         <div className="mb-2 font-semibold text-slate-800">Separate VAT return bases</div>
@@ -629,7 +660,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     {([
                       ['taxpayerTinCol', 'Taxpayer TIN Column'],
                       ['taxpayerNameCol', 'Taxpayer / Supplier Name Column'],
-                      ['counterpartyTinCol', 'Counterparty TIN Column'],
+                      ['counterpartyTinCol', 'Counterparty / Employee TIN Column'],
+                      ['counterpartyCol', 'Counterparty / Employee Name Column'],
+                      ['refCol', 'Reference / Employee Number Column'],
                       ['returnNumberCol', 'WHT Return Number Column'],
                       ['taxRateCol', 'Tax Rate Column'],
                       ['taxRemittedCol', 'Tax Remitted Column'],
@@ -682,7 +715,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     </div>
                     {previewAggregated.length === 0 ? (
                       <div className="p-3 text-xs text-amber-700">
-                        Select at least one Sales, Purchases, or Tax column to preview totals.
+                        Select at least one relevant numeric column to preview totals.
                       </div>
                     ) : (
                       <table className="w-full border-collapse text-left text-xs">
@@ -764,6 +797,37 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <p className="px-3 py-2 text-[11px] text-slate-500">
                         These figures are stored as separate VAT bases. No combined turnover or input-tax conclusion is generated until the source report's column structure and tax treatment are verified.
                       </p>
+                    </div>
+                  )}
+
+                  {selectedSourceType === 'paye' && (
+                    <div className="border border-slate-200 bg-white">
+                      <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">PAYE payroll totals — separate bases</div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead><tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
+                            <th className="px-3 py-1.5">FY</th>
+                            <th className="px-3 py-1.5 text-right">Employees / rows</th>
+                            <th className="px-3 py-1.5 text-right">Gross emoluments</th>
+                            <th className="px-3 py-1.5 text-right">Taxable pay</th>
+                            <th className="px-3 py-1.5 text-right">PAYE deducted</th>
+                            <th className="px-3 py-1.5 text-right">PAYE remitted</th>
+                          </tr></thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {previewAggregated.map((rec) => (
+                              <tr key={rec.id}>
+                                <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.payeSummary?.employeeCount ?? rec.recordCount}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.payeSummary?.grossEmoluments == null ? '—' : formatUgx(rec.payeSummary.grossEmoluments)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.payeSummary?.taxablePay == null ? '—' : formatUgx(rec.payeSummary.taxablePay)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.payeSummary?.taxDeducted == null ? '—' : formatUgx(rec.payeSummary.taxDeducted)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.payeSummary?.taxRemitted == null ? '—' : formatUgx(rec.payeSummary.taxRemitted)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="px-3 py-2 text-[11px] text-slate-500">Totals are imported as reported. No PAYE bands or employee tax liability are recalculated by this summary.</p>
                     </div>
                   )}
 
@@ -1101,7 +1165,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </div>
         {externalRecords.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            No VAT, EFRIS, IFMIS, or WHT files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to quantify sales and expense variances.
+            No VAT, EFRIS, IFMIS, WHT, or PAYE files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to examine declarations against third-party evidence.
           </div>
         ) : (
           <div className="overflow-x-auto">
