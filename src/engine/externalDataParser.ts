@@ -967,7 +967,7 @@ export function buildExternalRecordsFromSheet(params: {
     }
     let purchaseDocumentType = '';
     if (sourceType === 'efris_purchases' && purchRaw !== null) {
-      purchaseDocumentType = String(mapping.purchaseDocumentTypeCol ? row[mapping.purchaseDocumentTypeCol] ?? '' : '').trim().toLowerCase();
+      purchaseDocumentType = [mapping.purchaseDocumentTypeCol ? row[mapping.purchaseDocumentTypeCol] : '', mapping.refCol ? row[mapping.refCol] : '', mapping.descriptionCol ? row[mapping.descriptionCol] : ''].map((value) => String(value ?? '').trim()).filter(Boolean).join(' ').toLowerCase();
       const absAmount = Math.abs(purchRaw);
       if (/credit\s*memo|credit\s*memorandum/.test(purchaseDocumentType)) {
         grp.purchaseCreditMemoIncomeSum += absAmount;
