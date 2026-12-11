@@ -18,6 +18,8 @@ import {
   X,
   Download,
   FileText,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import type {
   AppView,
@@ -78,26 +80,54 @@ import { ExternalDataView } from './components/ExternalDataView';
 import { SourceTraceDrawer } from './components/SourceTraceDrawer';
 import { ExaminationReportView } from './components/ExaminationReportView';
 
-const NAV_ITEMS: Array<{
-  id: AppView;
+const NAV_GROUPS: Array<{
+  id: string;
   label: string;
-  icon: React.FC<{ className?: string }>;
+  items: Array<{
+    id: AppView;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+  }>;
 }> = [
-  { id: 'dashboard', label: 'Taxpayer Overview', icon: LayoutDashboard },
-  { id: 'upload', label: 'Upload Returns', icon: Upload },
-  { id: 'external-data', label: 'VAT, EFRIS, IFMIS & WHT', icon: FileCheck2 },
-  { id: 'profile', label: 'Taxpayer Profile', icon: Building2 },
-  { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
-  { id: 'profit-loss', label: 'Profit & Loss', icon: TrendingUp },
-  { id: 'cash-flows', label: 'Statement of Cash Flows', icon: Banknote },
-  { id: 'changes-equity', label: 'Changes in Equity', icon: Layers },
-  { id: 'tax-computation', label: 'Tax Computation', icon: Calculator },
-  { id: 'wear-tear', label: 'Wear & Tear', icon: Wrench },
-  { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
-  { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
-  { id: 'risk-analysis', label: 'Findings & Officer Review', icon: AlertTriangle },
-  { id: 'examination-report', label: 'Examination Working Paper', icon: FileText },
-  { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    items: [
+      { id: 'dashboard', label: 'Taxpayer Overview', icon: LayoutDashboard },
+      { id: 'profile', label: 'Taxpayer Profile', icon: Building2 },
+    ],
+  },
+  {
+    id: 'data',
+    label: 'Data & Evidence',
+    items: [
+      { id: 'upload', label: 'Upload Returns', icon: Upload },
+      { id: 'external-data', label: 'VAT, EFRIS, IFMIS & WHT', icon: FileCheck2 },
+    ],
+  },
+  {
+    id: 'examination',
+    label: 'Examination',
+    items: [
+      { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
+      { id: 'profit-loss', label: 'Profit & Loss', icon: TrendingUp },
+      { id: 'cash-flows', label: 'Statement of Cash Flows', icon: Banknote },
+      { id: 'changes-equity', label: 'Changes in Equity', icon: Layers },
+      { id: 'tax-computation', label: 'Tax Computation', icon: Calculator },
+      { id: 'wear-tear', label: 'Wear & Tear', icon: Wrench },
+      { id: 'opening-closing', label: 'Opening & Closing Checks', icon: ArrowLeftRight },
+      { id: 'reconciliation', label: 'Reconciliation Checks', icon: CheckSquare },
+      { id: 'risk-analysis', label: 'Findings & Officer Review', icon: AlertTriangle },
+    ],
+  },
+  {
+    id: 'reporting',
+    label: 'Reporting',
+    items: [
+      { id: 'examination-report', label: 'Examination Working Paper', icon: FileText },
+      { id: 'export', label: 'Export to Excel', icon: FileSpreadsheet },
+    ],
+  },
 ];
 
 export default function App() {
@@ -116,6 +146,7 @@ export default function App() {
     includeTinInHeaders: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [expandedNavGroup, setExpandedNavGroup] = useState('workspace');
 
   // Source traceability drawer state
   const [inspected, setInspected] = useState<{
@@ -382,7 +413,7 @@ export default function App() {
     ]);
   };
 
-  const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeView)?.label || 'Taxpayer Overview';
+  const activeNavLabel = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === activeView)?.label || 'Taxpayer Overview';
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -442,27 +473,51 @@ export default function App() {
           )}
         </div>
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
+        <nav aria-label="Main navigation" className="flex-1 space-y-2 overflow-y-auto p-2.5">
+          {NAV_GROUPS.map((group) => {
+            const isExpanded = expandedNavGroup === group.id;
+            const containsActiveView = group.items.some((item) => item.id === activeView);
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveView(item.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
+              <section key={group.id} className="overflow-hidden rounded border border-slate-100">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => setExpandedNavGroup(isExpanded ? '' : group.id)}
+                  className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide transition-colors ${
+                    containsActiveView ? 'bg-slate-100 text-slate-900' : 'bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{group.label}</span>
+                  {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                </button>
+                {isExpanded && (
+                  <div className="space-y-0.5 border-t border-slate-100 p-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeView === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveView(item.id);
+                            setExpandedNavGroup(group.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'bg-slate-900 text-white'
+                              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             );
           })}
         </nav>
