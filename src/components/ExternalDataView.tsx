@@ -409,12 +409,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     })}
                   </tr>
                   <tr className="border-b border-slate-100">
-                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments potentially not fiscalised (gross/payment basis)</th>
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments exceeding issued EFRIS invoices (VAT-exclusive)</th>
                     {comparisonYears.map((fy) => {
-                      const rows = ifmisReconciliation.rows.filter((row) => row.payment.financialYear === fy && row.potentialUndeclaredSales);
-                      const amount = rows.reduce((sum, row) => sum + (row.potentialSalesAmountInclusive ?? 0), 0);
+                      const rows = ifmisReconciliation.rows.filter((row) => row.financialYear === fy);
                       const sourceRows = ifmisRecords.filter((record) => record.financialYear === fy);
-                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{rows.length} flagged payments</div></>}</td>;
+                      const completeRows = rows.filter((row) => row.complete);
+                      const amount = completeRows.reduce((sum, row) => sum + row.positiveVarianceExclusive, 0);
+                      const incompleteRows = rows.filter((row) => !row.complete);
+                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{completeRows.filter((row) => row.varianceExclusive > 1).length} TIN variance(s)</div>{incompleteRows.length > 0 && <div className="text-amber-700">{incompleteRows.length} TIN group(s) incomplete</div>}</>}</td>;
                     })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
@@ -448,7 +450,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
             <strong>VAT sales basis:</strong> zero-rated local and export sales, exempt local sales, standard-rated VAT-charged sales and standard-rated deemed sales. Capital goods disposals and imported services are excluded from operating sales. Missing evidence is not treated as zero. Multiple uploads for the same source and year are flagged rather than added together.
           </div>
-          <div className="px-4 pb-3 text-xs text-slate-500">This reconciliation is an examination lead, not an assessment. Confirm accounting treatment, reporting periods, credit notes, non-VATable income and timing differences.</div>
+          <div className="px-4 pb-3 text-xs text-slate-500">This is the positive difference between VAT-exclusive IFMIS FDN values (FDN amount less the VAT on the exactly matched EFRIS invoice) and VAT-exclusive issued EFRIS invoices, grouped by supplier TIN and financial year. Repeated IFMIS rows for the same TIN/FDN/FY are counted once. No VAT rate is assumed. Incomplete FDN, TIN or invoice evidence is excluded from the variance and requires manual review. The result is an examination lead, not an assessment.</div>
         </section>
        )}
 
