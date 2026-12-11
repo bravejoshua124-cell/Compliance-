@@ -417,6 +417,15 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       return <td key={fy} className="px-3 py-3 text-right">{records.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{count} / {txns.length} payments</span>}</td>;
                     })}
                   </tr>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments potentially not fiscalised (gross/payment basis)</th>
+                    {comparisonYears.map((fy) => {
+                      const rows = ifmisReconciliation.rows.filter((row) => row.payment.financialYear === fy && row.potentialUndeclaredSales);
+                      const amount = rows.reduce((sum, row) => sum + (row.potentialSalesAmountInclusive ?? 0), 0);
+                      const sourceRows = ifmisRecords.filter((record) => record.financialYear === fy);
+                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{rows.length} flagged payments</div></>}</td>;
+                    })}
+                  </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
                     <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">IT less VAT</th>
                     {comparisonYears.map((fy) => <td key={fy} className="px-3 py-3 text-right">{varianceCell(getItSales(fy), getEvidenceAmount('vat_return', fy).amount)}</td>)}
@@ -457,13 +466,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="border-b border-slate-200 px-4 py-3">
             <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Third-party verification · IFMIS</div>
             <h3 className="mt-1 text-sm font-semibold text-slate-900">IFMIS FDN verification against EFRIS</h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">The IFMIS FDN amount is shown once, VAT-inclusive. The application checks whether the paying entity's TIN appears as the buyer on the EFRIS invoice, then compares the FDN value exclusive of VAT with the EFRIS VAT-exclusive amount. No VAT rate is assumed.</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">The IFMIS FDN amount is shown once, VAT-inclusive. Payments with no FDN, an FDN not traceable in EFRIS, or no matching paying-entity TIN on the invoice are flagged as potentially un-fiscalised sales. Where an FDN is matched, the application compares exclusive amounts.</p>
           </div>
           <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <div><div className="text-xs text-slate-500">IFMIS payments reviewed</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payments}</div></div>
             <div><div className="text-xs text-slate-500">Payer appears on EFRIS invoice</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payerAppears}</div></div>
             <div><div className="text-xs text-slate-500">Exclusive amounts agree</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountsAgree}</div></div>
             <div><div className="text-xs text-slate-500">Different amounts – review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountDifferences}</div></div>
+            <div><div className="text-xs text-slate-500">Potentially not fiscalised</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.potentialUndeclaredCount}</div><div className="text-xs text-slate-500">Gross/payment basis: {formatUgx(ifmisReconciliation.potentialUndeclaredAmountInclusive)}</div></div>
           </div>
           {ifmisReconciliation.rows.length > 0 ? (
             <div className="overflow-x-auto">
@@ -474,6 +484,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     <th className="px-3 py-2 text-left font-semibold">FDN</th>
                     <th className="px-3 py-2 text-left font-semibold">Paying entity</th>
                     <th className="px-3 py-2 text-right font-semibold">FDN amount incl. VAT (UGX)</th>
+                    <th className="px-3 py-2 text-right font-semibold">Potential payment value (UGX)</th>
                     <th className="px-3 py-2 text-left font-semibold">EFRIS invoice</th>
                     <th className="px-3 py-2 text-right font-semibold">EFRIS amount excl. VAT (UGX)</th>
                     <th className="px-3 py-2 text-left font-semibold">Verification result</th>
@@ -486,6 +497,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       <td className="px-3 py-2 font-mono text-slate-700">{row.payment.ifmisFdn || 'Not recorded'}</td>
                       <td className="px-3 py-2"><div>{row.payment.ifmisBuyerName || row.payment.counterpartyName || 'Not recorded'}</div><div className="mt-1 text-slate-500">{row.payment.ifmisBuyerTin || row.payment.counterpartyTin || ''}</div></td>
                       <td className="px-3 py-2 text-right tabular-nums">{row.fdnAmountInclusive == null ? '—' : formatUgx(row.fdnAmountInclusive)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{row.potentialUndeclaredSales ? (row.potentialSalesAmountInclusive == null ? 'Unavailable' : formatUgx(row.potentialSalesAmountInclusive)) : '—'}</td>
                       <td className="px-3 py-2 font-mono text-slate-700">{row.invoice?.reference || '—'}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{row.efrisAmountExclusive == null ? '—' : formatUgx(row.efrisAmountExclusive)}</td>
                       <td className="px-3 py-2"><div className={row.status === 'Invoice issued – exclusive amounts agree' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.status}</div>{row.exclusiveDifference !== null && <div className="mt-1 text-slate-500">Exclusive-basis difference: {formatSignedUgx(row.exclusiveDifference)}</div>}</td>
@@ -496,7 +508,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             </div>
           ) : <div className="p-4 text-xs text-slate-500">No transaction-level IFMIS rows are available in the uploaded report.</div>}
           {ifmisReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">The IFMIS or EFRIS transaction list was truncated. The verification population is incomplete.</div>}
-          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">An amount difference is an examination lead only. It may indicate a different transaction, an invoice not represented in the uploaded EFRIS extract, or a data/basis issue. Confirm the original fiscal document and underlying supply before drawing a conclusion. Payments without an FDN are not matched by amount or date.</div>
+          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">No-FDN payments, FDNs not found in EFRIS and payments whose IFMIS paying-entity TIN is not shown on the linked EFRIS invoice are flagged as potential undeclared sales. The displayed amount is the IFMIS payment/invoice-paid value on a gross/payment basis; it is not automatically a VAT-exclusive sales base or an assessment. Verify the underlying supply, payment basis, period, retentions, partial settlements and any exemption or non-taxable treatment.</div>
         </section>
       )}
 
