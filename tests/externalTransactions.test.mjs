@@ -546,3 +546,38 @@ test('VAT sales are incomplete when a required monthly sales category is blank',
   assert.equal(records.length, 1);
   assert.equal(records[0].salesAmount, null);
 });
+
+test('IFMIS supplier payment report preserves FDN and paid-amount evidence without double counting EFT', async () => {
+  const csv = [
+    'IFMS SUPPLIER TIN,IFMS SUPPLIER NAME,IFMS INVOICE NUMBER,IFMS INVOICE DATE,FDN,FDN AMOUNT,FDN DATE,SUPPLIER NAME ON FDN,SUPPLIER TIN ON FDN,STATION NAME,BUYER / VOTE NAME,BUYER / VOTE TIN,BUYER NAME ON FDN,BUYER TIN ON FDN,STATION NAME.1,INVOICE DESCRIPTION,EFT NUMBER,EFT AMOUNT,INVOICE AMOUNT PAID,PAYMENT DATE,INVOICE CURRENCY',
+    '1000358204,Example Supplier Ltd,INV-001,2026-10-01,FDN-001,6000000,2026-10-01,Example Supplier Ltd,1000358204,MBARARA,Ministry Example,1000000001,Ministry Example,1000000001,PSO CENTRAL GOVT,Works payment,EFT-001,5694915,5694915,2026-10-02,UGX',
+    '1000358204,Example Supplier Ltd,INV-002,2026-06-01,,,,,,,,,,,PSO LOCAL GOVT,Works payment,EFT-002,1000000,1000000,2026-06-25,UGX',
+  ].join('\n');
+  const file = new File([csv], 'ifmis-supplier-payments.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, [], 'ifmis');
+  const mapping = inspected.sheets[0].suggestedMapping;
+  assert.equal(mapping.taxpayerTinCol, 'IFMS SUPPLIER TIN');
+  assert.equal(mapping.dateCol, 'PAYMENT DATE');
+  assert.equal(mapping.salesCol, 'INVOICE AMOUNT PAID');
+  assert.equal(mapping.ifmisFdnCol, 'FDN');
+  assert.equal(mapping.ifmisEftAmountCol, 'EFT AMOUNT');
+  assert.equal(mapping.ifmisPaidAmountCol, 'INVOICE AMOUNT PAID');
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'ifmis',
+    sheet: inspected.sheets[0],
+    mapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 2);
+  const allTransactions = records.flatMap((record) => record.transactionRows ?? []);
+  assert.equal(allTransactions.length, 2);
+  assert.equal(allTransactions[0].amount, 5694915);
+  assert.equal(allTransactions[0].ifmisFdn, 'FDN-001');
+  assert.equal(allTransactions[0].ifmisFdnAmount, 6000000);
+  assert.equal(allTransactions[0].ifmisEftAmount, 5694915);
+  assert.equal(allTransactions[0].ifmisInvoiceAmountPaid, 5694915);
+  assert.equal(allTransactions[1].ifmisFdn, '');
+  assert.equal(allTransactions[1].amount, 1000000);
+});

@@ -393,6 +393,15 @@ export interface ExternalTransactionRecord {
   description: string;
   sourceFile: string;
   sourceRow: number;
+  ifmisInvoiceNumber?: string;
+  ifmisFdn?: string;
+  ifmisFdnAmount?: number | null;
+  ifmisEftAmount?: number | null;
+  ifmisInvoiceAmountPaid?: number | null;
+  ifmisBuyerTin?: string;
+  ifmisBuyerName?: string;
+  ifmisStation?: string;
+  ifmisCurrency?: string;
 }
 
 export interface VatReturnBreakdown {

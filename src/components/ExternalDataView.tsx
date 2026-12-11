@@ -41,6 +41,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [selectedSourceType, setSelectedSourceType] = useState<ExternalSourceType>('efris_sales');
+  const ifmisRecords = useMemo(() => externalRecords.filter((record) => record.sourceType === 'ifmis'), [externalRecords]);
 
   const efrisRecords = useMemo(
     () => externalRecords.filter((record) => record.sourceType === 'efris_sales'),
@@ -57,7 +58,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const activeSheet = inspected?.sheets[selectedSheetIdx] ?? null;
   const comparisonYears = useMemo(() => Array.from(new Set([
     ...sortedReturns.map((ret) => ret.metadata.financialYear),
-    ...externalRecords.filter((record) => record.sourceType === 'vat_return' || record.sourceType === 'efris_sales').map((record) => record.financialYear),
+    ...externalRecords.filter((record) => record.sourceType === 'vat_return' || record.sourceType === 'efris_sales' || record.sourceType === 'ifmis').map((record) => record.financialYear),
   ])).sort((a, b) => Number(a.slice(0, 4)) - Number(b.slice(0, 4))), [sortedReturns, externalRecords]);
   const getItSales = (financialYear: string): number | null => {
     const ret = sortedReturns.find((item) => item.metadata.financialYear === financialYear);
@@ -157,7 +158,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     setStatusMsg({
       type: 'ok',
       text: 'Imported ' + previewRecords.reduce((sum, record) => sum + record.recordCount, 0) +
-        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
+        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : selectedSourceType === 'ifmis' ? 'IFMIS payment rows' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
         (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null) ? ' One or more financial years are marked incomplete for officer review.' : ''),
     });
     setInspected(null);
@@ -169,7 +170,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
   if (!workspace) {
     return <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-      Upload an Income Tax return first. The application uses the taxpayer TIN and financial-year details from the return to validate the EFRIS sales extract.
+      Upload an Income Tax return first. The application uses the taxpayer TIN and financial-year details from the return to validate external evidence.
     </div>;
   }
 
@@ -181,7 +182,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">{mode === 'upload' ? 'Evidence management' : 'Sales verification · Analysis 01'}</div>
             <h2 className="mt-1 text-lg font-semibold text-slate-900">{mode === 'upload' ? 'Upload external evidence' : 'IT, VAT and EFRIS sales reconciliation'}</h2>
             <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-              {mode === 'upload' ? 'Upload and manage VAT and EFRIS supporting evidence here. The analysis page contains the reconciliation results only.' : 'Compare Income Tax turnover, VAT-declared sales and EFRIS-fiscalised sales for each financial year. The analysis page presents the reconciliation results only.'}
+              {mode === 'upload' ? 'Upload and manage VAT, EFRIS and IFMIS supporting evidence here. The analysis page contains the reconciliation results only.' : 'Compare Income Tax turnover, VAT-declared sales and EFRIS-fiscalised sales for each financial year. The analysis page presents the reconciliation results only.'}
             </p>
           </div>
           <div className="rounded-md bg-slate-50 px-3 py-2 text-right">
@@ -196,7 +197,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{sortedReturns.length}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
-            <div className="text-xs text-slate-500">External sales datasets</div>
+            <div className="text-xs text-slate-500">External evidence datasets</div>
             <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{salesEvidenceRecords.length}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
@@ -210,12 +211,13 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3">
           <h3 className="text-sm font-semibold text-slate-900">Upload supporting sales evidence</h3>
-          <p className="mt-1 text-xs text-slate-600">Upload an EFRIS sales extract or the taxpayer's VAT periodwise summary workbook. VAT reports are validated using the TIN in the report header.</p>
+          <p className="mt-1 text-xs text-slate-600">Upload an EFRIS sales extract, the taxpayer's VAT periodwise summary workbook, or an IFMIS supplier payment report. VAT reports are validated using the TIN in the report header.</p>
           <label className="mt-3 block max-w-sm text-xs font-medium text-slate-700">
             Evidence source
             <select value={selectedSourceType} onChange={(event) => { setSelectedSourceType(event.target.value as ExternalSourceType); setInspected(null); setMapping(null); setStatusMsg(null); }} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
               <option value="efris_sales">EFRIS issued-sales extract</option>
               <option value="vat_return">VAT periodwise sales summary</option>
+              <option value="ifmis">IFMIS supplier payment report</option>
             </select>
           </label>
         </div>
@@ -240,14 +242,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 (isDragging ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50')}
             >
               <FileSpreadsheet className="h-8 w-8 text-slate-500" />
-              <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : 'EFRIS sales extract'}</div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'IFMIS supplier payment report' : 'EFRIS sales extract'}</div>
               <p className="mt-1 max-w-xl text-xs text-slate-600">Excel or CSV · Seller TIN · Financial Year or invoice date · sales amount</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="mt-4 inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
               >
-                <Upload className="h-4 w-4" />{selectedSourceType === 'vat_return' ? 'Choose VAT workbook' : 'Choose EFRIS sales file'}
+                <Upload className="h-4 w-4" />{selectedSourceType === 'vat_return' ? 'Choose VAT workbook' : selectedSourceType === 'ifmis' ? 'Choose IFMIS report' : 'Choose EFRIS sales file'}
               </button>
               <button
                 type="button"
@@ -321,7 +323,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\D/g, '') !== workspace.tin.replace(/\D/g, ''))) || previewRecords.length === 0}
                   className="mt-3 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {selectedSourceType === 'vat_return' ? 'Import VAT sales summary' : 'Import matched EFRIS sales'}
+                  {selectedSourceType === 'vat_return' ? 'Import VAT sales summary' : selectedSourceType === 'ifmis' ? 'Import IFMIS payments' : 'Import matched EFRIS sales'}
                 </button>
               </div>
             </div>
@@ -350,7 +352,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div>
                   <div className="text-sm font-medium text-slate-900">{record.fileName}</div>
-                  <div className="mt-1 text-xs text-slate-500">{record.sourceType === 'vat_return' ? 'VAT return' : 'EFRIS sales'} · FY {record.financialYear} · {record.recordCount} source rows · {record.periodCoverage}</div>
+                  <div className="mt-1 text-xs text-slate-500">{record.sourceType === 'vat_return' ? 'VAT return' : record.sourceType === 'ifmis' ? 'IFMIS payments' : 'EFRIS sales'} · FY {record.financialYear} · {record.recordCount} source rows · {record.periodCoverage}</div>
                   <div className="mt-1 text-xs font-semibold tabular-nums text-slate-800">{record.salesAmount === null ? 'Incomplete' : 'UGX ' + formatUgx(record.salesAmount)}</div>
                 </div>
                 <button type="button" onClick={() => onDeleteExternalRecord(record.id)} className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:text-rose-900">
@@ -391,6 +393,23 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">EFRIS issued sales</th>
                     {comparisonYears.map((fy) => { const e = getEvidenceAmount('efris_sales', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate, e.incomplete)}</td>; })}
+                  </tr>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS invoice amount paid</th>
+                    {comparisonYears.map((fy) => {
+                      const records = ifmisRecords.filter((record) => record.financialYear === fy);
+                      const amount = records.length === 1 ? records[0].salesAmount : null;
+                      return <td key={fy} className="px-3 py-3 text-right">{records.length > 1 ? <span className="font-semibold text-amber-800">Multiple uploads</span> : amount === null ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{formatUgx(amount)}</span>}</td>;
+                    })}
+                  </tr>
+                  <tr className="border-b border-slate-100">
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments without FDN recorded</th>
+                    {comparisonYears.map((fy) => {
+                      const records = ifmisRecords.filter((record) => record.financialYear === fy);
+                      const txns = records.flatMap((record) => record.transactionRows ?? []);
+                      const count = txns.filter((row) => !row.ifmisFdn?.trim()).length;
+                      return <td key={fy} className="px-3 py-3 text-right">{records.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{count} / {txns.length} payments</span>}</td>;
+                    })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
                     <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">IT less VAT</th>
