@@ -472,7 +472,6 @@ function buildPeriodwiseVatRows(grid: unknown[][]): { headers: string[]; rows: A
   for (let r = monthHeaderIndex + 1; r < Math.min(grid.length, monthHeaderIndex + 3); r++) {
     const rowText = (grid[r] || []).map((cell) => String(cell ?? '')).join(' ');
     if (/amount/i.test(rowText) && /tax/i.test(rowText)) headerIndex = r;
-    else break;
   }
   const metadataText = grid.slice(0, monthHeaderIndex).flat().map((v) => String(v ?? '')).join(' ');
   const tinMatch = metadataText.match(/TIN\s*of\s*Taxpayer\s*[:\-]?\s*(\d{8,12})/i);
