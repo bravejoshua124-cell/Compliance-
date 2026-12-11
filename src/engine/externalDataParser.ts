@@ -631,6 +631,10 @@ export async function inspectExternalFile(
   };
 }
 
+function normalizeTinForMatch(raw: unknown): string {
+  return String(raw ?? '').replace(/\\D/g, '');
+}
+
 function toNumber(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
@@ -680,7 +684,20 @@ export function buildExternalRecordsFromSheet(params: {
     }
   >();
 
+  const workspaceTins = new Set(
+    workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin)).filter(Boolean)
+  );
+
   for (const [rowIndex, row] of sheet.rows.entries()) {
+    // Third-party schedules can contain many taxpayers. Only import rows whose
+    // taxpayer/payee TIN matches the active workspace when that identifier is present.
+    const sourceTaxpayerTin = mapping.taxpayerTinCol
+      ? normalizeTinForMatch(row[mapping.taxpayerTinCol])
+      : '';
+    if (workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
+      continue;
+    }
+
     const fy =
       overrideFinancialYear !== 'AUTO'
         ? overrideFinancialYear
