@@ -123,7 +123,7 @@ export function aggregateExternalByFy(
 
 export interface ExternalVarianceRow {
   id: string;
-  domain: 'Sales Verification' | 'Purchases & Expenses Verification';
+  domain: 'Sales Verification' | 'Purchases & Expenses Verification' | 'Tax Credits Verification';
   sourceLabel: string;
   returnBaselineLabel: string;
   returnAmount: number | null;
@@ -581,6 +581,48 @@ export function buildExternalVarianceAnalysis(
         finding: exceeded
           ? `WHT Purchases exceed P&L Purchases + Non-Staff Expenses by UGX ${formatUgx(whtPurch - plTotalClaimedOutgoings)}`
           : `WHT Purchases covered (${covPct}% of P&L Purchases + Non-Staff Expenses; remaining: UGX ${formatUgx(diff)})`,
+      });
+    }
+
+    // 8. Income Tax WHT credits claimed vs third-party WHT deductions.
+    // The third-party amount is a corroborating schedule total, not proof that
+    // every deduction is claimable or that every certificate has been issued.
+    const declaredWhtCredit = v('schWthdGrossTax');
+    const thirdPartyWhtDeducted = agg?.whtSalesTax ?? null;
+    if (declaredWhtCredit === null || thirdPartyWhtDeducted === null) {
+      expenseRows.push({
+        id: 'ext_wht_credit',
+        domain: 'Tax Credits Verification',
+        sourceLabel: 'WHT credits in Income Tax Return',
+        returnBaselineLabel: 'Third-party WHT deducted',
+        returnAmount: declaredWhtCredit,
+        externalAmount: thirdPartyWhtDeducted,
+        varianceAmount: null,
+        variancePct: null,
+        status: 'INSUFFICIENT DATA',
+        finding: declaredWhtCredit === null
+          ? 'The Income Tax Return withholding schedule total is unavailable'
+          : 'No taxpayer-matched third-party WHT deduction schedule is available',
+      });
+    } else {
+      const diff = Number((declaredWhtCredit - thirdPartyWhtDeducted).toFixed(2));
+      const absDiff = Math.abs(diff);
+      const variancePct = pct(diff, declaredWhtCredit);
+      expenseRows.push({
+        id: 'ext_wht_credit',
+        domain: 'Tax Credits Verification',
+        sourceLabel: 'WHT credits in Income Tax Return',
+        returnBaselineLabel: 'Third-party WHT deducted',
+        returnAmount: declaredWhtCredit,
+        externalAmount: thirdPartyWhtDeducted,
+        varianceAmount: diff,
+        variancePct,
+        status: absDiff <= 1000 ? 'PASS' : 'REVIEW',
+        finding: absDiff <= 1000
+          ? 'Declared WHT credits are consistent with the imported third-party deductions on the mapped basis'
+          : diff > 0
+          ? `Income Tax Return WHT credits exceed imported third-party deductions by UGX ${formatUgx(absDiff)}; verify certificates, missing agents and reporting periods`
+          : `Third-party WHT deductions exceed WHT credits in the Income Tax Return by UGX ${formatUgx(absDiff)}; verify credit recognition, tax periods and omitted schedules`,
       });
     }
 
@@ -1780,6 +1822,7 @@ export function runReconciliationChecks(
         ext_vat_purch: 'P&L Purchases = VAT Return Purchases',
         ext_efris_purch: 'P&L Purchases = EFRIS Purchases',
         ext_wht_purch: 'P&L Outgoings >= WHT Purchases',
+        ext_wht_credit: 'Income Tax Return WHT schedule total = taxpayer-matched third-party WHT deducted',
       };
       const checkNameByKey: Record<string, string> = {
         ext_vat: 'Sales vs VAT Declarations',
@@ -1789,6 +1832,7 @@ export function runReconciliationChecks(
         ext_vat_purch: 'Purchases vs VAT Declarations',
         ext_efris_purch: 'Purchases vs EFRIS Purchases',
         ext_wht_purch: 'Claimed Purchases/Expenses vs WHT Purchases',
+        ext_wht_credit: 'WHT Credits vs Third-Party Deductions',
       };
       for (const item of [...extYear.salesRows, ...extYear.expenseRows]) {
         if (item.externalAmount === null) continue;
