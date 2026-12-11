@@ -23,6 +23,7 @@ interface ExternalDataViewProps {
   externalRecords: ExternalSummaryRecord[];
   onAddExternalRecords: (records: ExternalSummaryRecord[]) => void;
   onDeleteExternalRecord: (recordId: string) => void;
+  mode?: 'analysis' | 'upload';
 }
 
 export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
@@ -31,6 +32,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   externalRecords,
   onAddExternalRecords,
   onDeleteExternalRecord,
+  mode = 'analysis',
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [inspected, setInspected] = useState<InspectedExternalFile | null>(null);
@@ -150,10 +152,10 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       <section className="rounded-lg border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Sales verification · Analysis 01</div>
-            <h2 className="mt-1 text-lg font-semibold text-slate-900">Income Tax sales vs EFRIS sales</h2>
+            <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">{mode === 'upload' ? 'Evidence management' : 'Sales verification · Analysis 01'}</div>
+            <h2 className="mt-1 text-lg font-semibold text-slate-900">{mode === 'upload' ? 'Upload external evidence' : 'Income Tax sales vs EFRIS sales'}</h2>
             <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-              Compare turnover declared in the Income Tax return with sales invoices fiscalised by this taxpayer in EFRIS. This workspace currently performs this comparison only.
+              {mode === 'upload' ? 'Upload and manage VAT and EFRIS supporting evidence here. The analysis page contains the reconciliation results only.' : 'Compare turnover declared in the Income Tax return with sales invoices fiscalised by this taxpayer in EFRIS. The analysis page presents the reconciliation results only.'}
             </p>
           </div>
           <div className="rounded-md bg-slate-50 px-3 py-2 text-right">
@@ -178,6 +180,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </div>
       </section>
 
+      {mode === 'upload' && (
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3">
           <h3 className="text-sm font-semibold text-slate-900">1. Upload EFRIS issued-sales report</h3>
@@ -300,8 +303,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           </div>
         </div>
       </section>
+      )}
 
-      {efrisRecords.length > 0 && (
+      {mode === 'upload' && efrisRecords.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-3">
             <h3 className="text-sm font-semibold text-slate-900">2. Imported EFRIS sales evidence</h3>
@@ -321,7 +325,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               </div>
             ))}
           </div>
-        </section>
+              {mode === 'analysis' && (
+</section>
       )}
 
       <section className="space-y-3">
@@ -368,6 +373,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600">No Income Tax financial years are available for comparison.</div>
         )}
       </section>
+      )}
     </div>
   );
 };
