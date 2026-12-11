@@ -422,15 +422,6 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     })}
                   </tr>
                   <tr className="border-b border-slate-100">
-                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments without FDN recorded</th>
-                    {comparisonYears.map((fy) => {
-                      const records = ifmisRecords.filter((record) => record.financialYear === fy);
-                      const txns = records.flatMap((record) => record.transactionRows ?? []);
-                      const count = txns.filter((row) => !row.ifmisFdn?.trim()).length;
-                      return <td key={fy} className="px-3 py-3 text-right">{records.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{count} / {txns.length} payments</span>}</td>;
-                    })}
-                  </tr>
-                  <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments potentially not fiscalised (gross/payment basis)</th>
                     {comparisonYears.map((fy) => {
                       const rows = ifmisReconciliation.rows.filter((row) => row.payment.financialYear === fy && row.potentialUndeclaredSales);
