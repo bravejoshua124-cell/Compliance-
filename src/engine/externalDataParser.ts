@@ -429,7 +429,7 @@ function suggestMappingForHeaders(
     descriptionCol,
     returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
-    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated[\s_-]*sales.*amount/i]) : '',
+    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/^standard[\s_-]*rated[\s_-]*sales$/i, /standard[\s_-]*rated[\s_-]*sales.*amount/i]) : '',
     vatZeroRatedLocalSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales.*local/i]) : '',
     vatZeroRatedExportSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales.*export/i]) : '',
     vatStandardRatedChargedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated.*vat[\s_-]*charged.*amount/i]) : '',
