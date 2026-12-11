@@ -59,7 +59,7 @@ test.describe('URA analysis application', () => {
 
   test('shows the external evidence examination workspace and its missing-data guidance', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: /Load Sample Returns \\(Ductus Pharmaceuticals\\)/ }).click();
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await expect(page.getByRole('heading', { name: 'Sales & Purchase Evidence Review' })).toBeVisible();
     await expect(page.getByText(/Missing evidence is not treated as zero/)).toBeVisible();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
