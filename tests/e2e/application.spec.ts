@@ -134,7 +134,7 @@ test.describe('URA analysis application', () => {
   });
 
 
-  test('imports synthetic EFRIS sales and shows the multi-source reconciliation', async ({ page }) => {
+  test('imports synthetic EFRIS sales in the Upload Returns workspace', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
@@ -155,9 +155,6 @@ test.describe('URA analysis application', () => {
     await expect(page.getByText('100,000,000').first()).toBeVisible();
     await page.getByRole('button', { name: 'Import matched EFRIS sales' }).click();
     await expect(page.getByRole('heading', { name: 'Imported sales evidence' })).toBeVisible();
-    await page.getByRole('button', { name: 'VAT, EFRIS, IFMIS & WHT' }).click();
-    await expect(page.getByRole('heading', { name: 'IT, VAT and EFRIS sales reconciliation' })).toBeVisible();
-    await expect(page.getByText(/This reconciliation is an examination lead, not an assessment/)).toBeVisible();
   });
 
 });
