@@ -1,6 +1,7 @@
 import React from 'react';
 import { Download, FileText } from 'lucide-react';
 import type {
+  AuditLogEntry,
   OpeningClosingCheck,
   ParsedReturn,
   ReconciliationCheck,
@@ -18,6 +19,7 @@ interface ExaminationReportViewProps {
   riskReviews: Record<string, RiskReviewState>;
   reconChecks: ReconciliationCheck[];
   openingClosingChecks: OpeningClosingCheck[];
+  auditLog: AuditLogEntry[];
 }
 
 const money = (value: number | null | undefined) =>
@@ -39,6 +41,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
   riskReviews,
   reconChecks,
   openingClosingChecks,
+  auditLog,
 }) => {
   if (!workspace) {
     return <div className="border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Load a taxpayer return before preparing an examination report.</div>;
@@ -229,6 +232,30 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
             ))}
             {sortedReturns.length === 0 && (workspace.externalRecords || []).length === 0 && <p className="text-xs text-slate-500">No source documents are registered.</p>}
           </div>
+        </section>
+
+        <section>
+          <h2 className="text-sm font-bold">7. Application audit trail</h2>
+          <p className="mt-1 text-[10px] text-slate-600">Recorded application actions for this taxpayer workspace. The log supports traceability of uploads, officer review, corrections, exports and deletions; it does not replace official URA case-management records.</p>
+          {auditLog.filter((entry) => entry.taxpayerTin === workspace.tin).length === 0 ? (
+            <p className="mt-2 text-xs text-slate-500">No application audit events are recorded for this taxpayer in the current session.</p>
+          ) : (
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[10px]">
+                <thead><tr className="border-b border-slate-400 bg-slate-100"><th className="p-2">Timestamp</th><th className="p-2">Action</th><th className="p-2">Financial year</th><th className="p-2">Recorded activity</th></tr></thead>
+                <tbody>
+                  {auditLog.filter((entry) => entry.taxpayerTin === workspace.tin).map((entry) => (
+                    <tr key={entry.id} className="break-inside-avoid border-b border-slate-200 align-top">
+                      <td className="p-2 whitespace-nowrap">{new Date(entry.timestamp).toLocaleString()}</td>
+                      <td className="p-2">{entry.actionType.replace(/_/g, ' ')}</td>
+                      <td className="p-2">{entry.financialYear || '—'}</td>
+                      <td className="p-2">{entry.summary}{entry.details ? <div className="mt-0.5 text-slate-500">{entry.details}</div> : null}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         <footer className="border-t border-slate-400 pt-3 text-[10px] leading-relaxed text-slate-600">

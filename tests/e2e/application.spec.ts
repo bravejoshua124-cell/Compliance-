@@ -125,6 +125,8 @@ test.describe('URA analysis application', () => {
     await expect(page.getByRole('heading', { name: '2. Findings and officer review' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '3. Reconciliation and validation exceptions' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '4. External declarations & third-party reconciliation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '7. Application audit trail' })).toBeVisible();
+    await expect(page.getByText(/Uploaded and extracted/).first()).toBeVisible();
     await expect(page.getByText(/Examination basis and limitation:/)).toBeVisible();
     await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
     expect(await page.evaluate(() => (window as any).__printCalled)).toBe(true);
