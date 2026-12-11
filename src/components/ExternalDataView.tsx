@@ -137,8 +137,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'The active taxpayer TIN is unavailable. Confirm the taxpayer profile before importing external evidence.' });
       return;
     }
-    if (selectedSourceType === 'efris_sales' && !mapping.taxpayerTinCol) {
-      setStatusMsg({ type: 'err', text: 'Map the Seller TIN column before importing. The application must confirm that the invoices belong to this taxpayer.' });
+    if ((selectedSourceType === 'efris_sales' || selectedSourceType === 'efris_purchases') && !mapping.taxpayerTinCol) {
+      setStatusMsg({ type: 'err', text: selectedSourceType === 'efris_purchases' ? 'Map the Buyer TIN column before importing. The application must confirm that the incoming invoices belong to this taxpayer.' : 'Map the Seller TIN column before importing. The application must confirm that the invoices belong to this taxpayer.' });
       return;
     }
     if (selectedSourceType === 'ifmis' && !mapping.taxpayerTinCol) {
@@ -161,10 +161,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the EFRIS sales amount column before importing.' });
       return;
     }
+    if (selectedSourceType === 'efris_purchases' && !mapping.purchasesCol) {
+      setStatusMsg({ type: 'err', text: 'Map the EFRIS purchase net amount column before importing.' });
+      return;
+    }
     if (previewRecords.length === 0) {
       setStatusMsg({
         type: 'err',
-        text: 'No matching sales records were found. Check the taxpayer identity, reporting period and workbook structure.',
+        text: 'No matching evidence records were found. Check the taxpayer identity, reporting period and workbook structure.',
       });
       return;
     }
@@ -172,7 +176,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     setStatusMsg({
       type: 'ok',
       text: 'Imported ' + previewRecords.reduce((sum, record) => sum + record.recordCount, 0) +
-        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : selectedSourceType === 'ifmis' ? 'IFMIS payment rows' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
+        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : selectedSourceType === 'ifmis' ? 'IFMIS payment rows' : selectedSourceType === 'efris_purchases' ? 'EFRIS purchase invoices' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
         (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null) ? ' One or more financial years are marked incomplete for officer review.' : ''),
     });
     setInspected(null);
@@ -224,12 +228,13 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {mode === 'upload' && (
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3">
-          <h3 className="text-sm font-semibold text-slate-900">Upload supporting sales evidence</h3>
-          <p className="mt-1 text-xs text-slate-600">Upload an EFRIS sales extract, the taxpayer's VAT periodwise summary workbook, or an IFMIS supplier payment report. VAT reports are validated using the TIN in the report header.</p>
+          <h3 className="text-sm font-semibold text-slate-900">Upload supporting evidence</h3>
+          <p className="mt-1 text-xs text-slate-600">Upload EFRIS sales or purchase invoices, the taxpayer's VAT periodwise summary workbook, or an IFMIS supplier payment report. EFRIS purchase invoices are filtered by the active taxpayer as buyer; VAT reports are validated using the TIN in the report header.</p>
           <label className="mt-3 block max-w-sm text-xs font-medium text-slate-700">
             Evidence source
             <select value={selectedSourceType} onChange={(event) => { setSelectedSourceType(event.target.value as ExternalSourceType); setInspected(null); setMapping(null); setStatusMsg(null); }} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
               <option value="efris_sales">EFRIS issued-sales extract</option>
+              <option value="efris_purchases">EFRIS incoming-purchases extract</option>
               <option value="vat_return">VAT periodwise sales summary</option>
               <option value="ifmis">IFMIS supplier payment report</option>
             </select>
@@ -256,21 +261,21 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 (isDragging ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50')}
             >
               <FileSpreadsheet className="h-8 w-8 text-slate-500" />
-              <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'IFMIS supplier payment report' : 'EFRIS sales extract'}</div>
+              <div className="mt-3 text-sm font-semibold text-slate-900">{selectedSourceType === 'vat_return' ? 'VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'IFMIS supplier payment report' : selectedSourceType === 'efris_purchases' ? 'EFRIS incoming-purchases extract' : 'EFRIS sales extract'}</div>
               <p className="mt-1 max-w-xl text-xs text-slate-600">Excel or CSV · Seller TIN · Financial Year or invoice date · sales amount</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="mt-4 inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
               >
-                <Upload className="h-4 w-4" />{selectedSourceType === 'vat_return' ? 'Choose VAT workbook' : selectedSourceType === 'ifmis' ? 'Choose IFMIS report' : 'Choose EFRIS sales file'}
+                <Upload className="h-4 w-4" />{selectedSourceType === 'vat_return' ? 'Choose VAT workbook' : selectedSourceType === 'ifmis' ? 'Choose IFMIS report' : selectedSourceType === 'efris_purchases' ? 'Choose EFRIS purchases file' : 'Choose EFRIS sales file'}
               </button>
               <button
                 type="button"
                 onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : 'efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
-                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'Download IFMIS FDN reconciliation template' : 'Download EFRIS sales template'}
+                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'Download IFMIS FDN reconciliation template' : selectedSourceType === 'efris_purchases' ? 'Download EFRIS purchases template' : 'Download EFRIS sales template'}
               </button>
             </div>
           ) : (
@@ -313,6 +318,26 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
                     </select>
                   </label>
+                </div>
+              )}
+              {mapping && activeSheet && selectedSourceType === 'efris_purchases' && (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {([
+                    ['Buyer TIN (active taxpayer)', 'taxpayerTinCol'],
+                    ['Supplier TIN', 'counterpartyTinCol'],
+                    ['Purchase net amount', 'purchasesCol'],
+                    ['Invoice / FDN reference', 'refCol'],
+                    ['Invoice date', 'dateCol'],
+                    ['Supplier name', 'counterpartyCol'],
+                  ] as Array<[string, keyof ColumnMappingConfig]>).map(([label, key]) => (
+                    <label key={key} className="block text-xs font-medium text-slate-700">
+                      {label}
+                      <select value={String(mapping[key] || '')} onChange={(event) => setMapping({ ...mapping, [key]: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                        <option value="">Select column</option>
+                        {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                      </select>
+                    </label>
+                  ))}
                 </div>
               )}
               {mapping && activeSheet && selectedSourceType === 'efris_sales' && (
