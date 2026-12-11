@@ -66,11 +66,17 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   };
   const getEvidenceAmount = (sourceType: 'vat_return' | 'efris_sales', financialYear: string) => {
     const records = externalRecords.filter((record) => record.sourceType === sourceType && record.financialYear === financialYear);
-    return { amount: records.length === 1 ? records[0].salesAmount : null, duplicate: records.length > 1, missing: records.length === 0 };
+    return {
+      amount: records.length === 1 ? records[0].salesAmount : null,
+      duplicate: records.length > 1,
+      missing: records.length === 0,
+      incomplete: records.length === 1 && records[0].salesAmount === null,
+    };
   };
-  const comparisonCell = (amount: number | null, duplicate = false) => {
+  const comparisonCell = (amount: number | null, duplicate = false, incomplete = false) => {
     if (duplicate) return <span className="font-semibold text-amber-800">Multiple uploads</span>;
-    return amount === null ? <span className="text-slate-400">Not uploaded / unavailable</span> : <span className="tabular-nums">{formatUgx(amount)}</span>;
+    if (incomplete) return <span className="font-semibold text-amber-800">Incomplete</span>;
+    return amount === null ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{formatUgx(amount)}</span>;
   };
   const varianceCell = (left: number | null, right: number | null) =>
     left === null || right === null ? <span className="text-slate-400">—</span> :
@@ -383,7 +389,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   </tr>
                   <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">VAT declared sales</th>
-                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('vat_return', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate)}</td>; })}
+                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('vat_return', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate, e.incomplete)}</td>; })}
                   </tr>
                   <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">EFRIS issued sales</th>
