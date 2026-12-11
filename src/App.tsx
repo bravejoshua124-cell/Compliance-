@@ -635,6 +635,7 @@ export default function App() {
               risks={risks}
               reconChecks={reconChecks}
               openingClosingChecks={openingClosingChecks}
+              externalRecords={activeWorkspace?.externalRecords || []}
               displayMode={displayMode}
               onNavigate={setActiveView}
               onLoadSampleReturns={handleLoadSampleReturns}
