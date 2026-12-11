@@ -244,17 +244,18 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (/paye|pay\s*as\s*you\s*earn|payroll/i.test(combined) && /employee|gross\s*pay|emoluments|taxable\s*pay/i.test(combined)) {
     return 'paye';
   }
+  // EFRIS extracts often contain VAT Amount / Vat Charged columns. Detect the
+  // fiscal document identifiers before the generic VAT schedule heuristic.
+  if (/efris|fiscal|fisical|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
+    const sourceLabel = `${fileName} ${sheetName}`;
+    if (/purchase|supplier\s*payments|input\s*invoice/i.test(sourceLabel)) return 'efris_purchases';
+    return 'efris_sales';
+  }
   if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
     return 'ifmis';
-  }
-  if (/efris|fiscal|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
-    if (/purchas|supplier|vendor|buyer\s*tin|input|expense/i.test(combined) && !/sales|output|turnover/i.test(combined)) {
-      return 'efris_purchases';
-    }
-    return 'efris_sales';
   }
   if (/wht|withhold/i.test(combined)) {
     const purchaseFile = /purchase|payables|supplier\s*payments/i.test(fileName);
@@ -297,7 +298,15 @@ function suggestMappingForHeaders(
     /period\s*to/i,
     /period/i,
   ]);
-  const salesCol = findBestHeaderCol(headers, [
+  const efrisSalesCol = sourceType === 'efris_sales'
+    ? findBestHeaderCol(headers, [
+        /^net\s*amount\s*ugx\s*\+\s*led\s*payable$/i,
+        /net\s*amount.*led\s*payable/i,
+        /efris\s*sales\s*amount/i,
+        /net\s*amount/i,
+      ])
+    : '';
+  const salesCol = efrisSalesCol || findBestHeaderCol(headers, [
     /vat\s*sales/i,
     /efris\s*sales/i,
     /total\s*sales/i,
@@ -424,6 +433,13 @@ function suggestMappingForHeaders(
     payeGrossPayCol,
     payeTaxablePayCol,
   };
+}
+
+export function suggestExternalColumnMapping(
+  headers: string[],
+  sourceType: ExternalSourceType
+): ColumnMappingConfig {
+  return suggestMappingForHeaders(headers, sourceType);
 }
 
 function buildRowsFrom2DGrid(grid: unknown[][]): {
@@ -673,6 +689,7 @@ export function buildExternalRecordsFromSheet(params: {
   sheet: InspectedExternalSheet;
   mapping: ColumnMappingConfig;
   workspaceReturns: ParsedReturn[];
+  activeTaxpayerTin?: string;
   overrideFinancialYear?: string; // if 'AUTO', group rows by detected FY; otherwise force specific FY
   notes?: string;
 }): ExternalSummaryRecord[] {
@@ -682,6 +699,7 @@ export function buildExternalRecordsFromSheet(params: {
     sheet,
     mapping,
     workspaceReturns,
+    activeTaxpayerTin,
     overrideFinancialYear = 'AUTO',
     notes,
   } = params;
@@ -710,8 +728,9 @@ export function buildExternalRecordsFromSheet(params: {
     }
   >();
 
+  const activeTin = normalizeTinForMatch(activeTaxpayerTin);
   const workspaceTins = new Set(
-    workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin)).filter(Boolean)
+    (activeTin ? [activeTin] : workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin))).filter(Boolean)
   );
 
   for (const [rowIndex, row] of sheet.rows.entries()) {
@@ -720,7 +739,10 @@ export function buildExternalRecordsFromSheet(params: {
     const sourceTaxpayerTin = mapping.taxpayerTinCol
       ? normalizeTinForMatch(row[mapping.taxpayerTinCol])
       : '';
-    if (workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
+    if (sourceType === 'efris_sales' && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
+      continue;
+    }
+    if (sourceType !== 'efris_sales' && workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
       continue;
     }
 
@@ -1044,9 +1066,9 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
     efris_sales: {
       name: 'URA_EFRIS_Sales_Template.csv',
       csv: [
-        'Financial Year,Invoice Date,FDN / Invoice No,Buyer Name,EFRIS Sales Amount (UGX),Output VAT (UGX)',
-        '2024/25,15/08/2024,FDN-2024-001,Ministry of Health,180000000,32400000',
-        '2024/25,20/09/2024,FDN-2024-002,City Pharmacy Ltd,95000000,17100000',
+        'Financial Year,Seller TIN,Legal Name,Invoice Date,FDN / Invoice No,Buyer TIN,Buyer Name,EFRIS Sales Amount (UGX),Output VAT (UGX)',
+        '2024/25,1000358204,Example Taxpayer Ltd,15/08/2024,FDN-2024-001,1000000001,Ministry of Health,180000000,32400000',
+        '2024/25,1000358204,Example Taxpayer Ltd,20/09/2024,FDN-2024-002,1000000002,City Pharmacy Ltd,95000000,17100000',
       ].join('\n'),
     },
     efris_purchases: {

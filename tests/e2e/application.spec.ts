@@ -60,13 +60,11 @@ test.describe('URA analysis application', () => {
   test('shows the external evidence examination workspace and its missing-data guidance', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
-    await expect(page.getByRole('heading', { name: 'Sales & Purchase Evidence Review' })).toBeVisible();
-    await expect(page.getByText(/Missing evidence is not treated as zero/)).toBeVisible();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await expect(page.getByRole('heading', { name: 'Add evidence for examination' })).toBeVisible();
-    await expect(page.getByText(/Check the VAT columns/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sales invoices issued' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'WHT received' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '1. Upload EFRIS issued-sales report' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
+    await expect(page.getByText(/currently performs this comparison only/)).toBeVisible();
   });
 
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
@@ -136,44 +134,29 @@ test.describe('URA analysis application', () => {
   });
 
 
-  test('imports PAYE payroll evidence with separate gross, taxable, deducted and remitted totals', async ({ page }) => {
+  test('imports synthetic EFRIS sales and shows only the IT vs EFRIS comparison', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await page.getByRole('button', { name: 'PAYE Payroll' }).click();
-    await expect(page.getByText(/PAYE note/)).toBeVisible();
-
+    await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
+    const taxpayerTin = (await page.locator('div.font-mono').first().innerText()).trim();
+    await page.getByRole('button', { name: 'Choose EFRIS sales file' }).click();
     const csv = [
-      'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
-      '2024/25,31/07/2024,,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+      'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx',
+      `2024/25,05/11/2024,${taxpayerTin},DUCTUS PHARMACEUTICALS LIMITED,1000211109,UNHCR,FDN-001,100000000,0,100000000,18000000`,
     ].join('\n');
-    await page.locator('input[type="file"]').last().setInputFiles({
-      name: 'paye-payroll.csv',
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'efris-sales-extract.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(csv),
     });
-
-    await page.getByText('Check or change how the file columns were identified').click();
-    await expect(page.getByText('PAYE payroll fields')).toBeVisible();
-    await expect(page.getByText('PAYE payroll totals — separate bases')).toBeVisible();
-    await expect(page.getByText('4,500,000').first()).toBeVisible();
-    await expect(page.getByText('4,200,000').first()).toBeVisible();
-    await expect(page.getByText('850,000').first()).toBeVisible();
-  });
-
-
-  test('groups external evidence into VAT, EFRIS, IFMIS and WHT in plain language', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
-    await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await expect(page.getByRole('button', { name: 'VAT returns' })).toBeVisible();
-    await expect(page.getByText('EFRIS invoices')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'IFMIS payments' })).toBeVisible();
-    await expect(page.getByText('Withholding tax (WHT)')).toBeVisible();
-    await page.getByRole('button', { name: 'Purchase invoices received' }).click();
-    await expect(page.getByText(/Drop your EFRIS Purchases file here/)).toBeVisible();
-    await page.getByRole('button', { name: 'WHT deducted from suppliers' }).click();
-    await expect(page.getByText(/Drop your WHT Purchases file here/)).toBeVisible();
+    await expect(page.getByText('Import preview')).toBeVisible();
+    await expect(page.getByText('100,000,000').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Import matched EFRIS sales' }).click();
+    await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
+    await expect(page.getByText(/Income Tax declared sales/).first()).toBeVisible();
+    await expect(page.getByText(/EFRIS sales invoices/).first()).toBeVisible();
+    await expect(page.getByText(/This is an examination indicator, not an assessment/).first()).toBeVisible();
   });
 
 });

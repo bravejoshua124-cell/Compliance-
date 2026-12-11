@@ -387,3 +387,80 @@ test('PAYE comparisons flag staff-cost and remittance differences for officer re
   assert.match(staffCheck?.finding || '', /benefits, non-payroll costs/);
   assert.match(remittanceCheck?.finding || '', /payment references, periods and receipts/);
 });
+
+test('EFRIS sales import selects Net Amount plus LED Payable and filters strictly by the active taxpayer TIN', async () => {
+  const csv = [
+    'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx,VAT Amount,Vat Charged',
+    '2024-25,05/11/2024,1000358204,BLOCK TECHNICAL SERVICES LTD,1000211109,UNHCR,FDN-001,982854540,0,982854540,176913817.20,176913817.20,176913817.20',
+    '2024-25,22/12/2024,1000999999,OTHER SUPPLIER,1000028732,MINISTRY OF WORKS,FDN-002,1158443693,0,1158443693,208519864.80,208519864.80,208519864.80',
+    '2024-25,28/12/2024,,UNKNOWN SELLER,1000028732,MINISTRY OF WORKS,FDN-003,5000000,0,5000000,900000,900000,900000',
+  ].join('\n');
+  const file = new File([csv], 'efris-sales-extract.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  assert.equal(inspected.suggestedSourceType, 'efris_sales');
+  const mapping = inspected.sheets[0].suggestedMapping;
+  assert.equal(mapping.taxpayerTinCol, 'Seller TIN');
+  assert.equal(mapping.taxpayerNameCol, 'Legal Name');
+  assert.equal(mapping.salesCol, 'Net Amount Ugx + LED Payable');
+
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'efris_sales',
+    sheet: inspected.sheets[0],
+    mapping,
+    workspaceReturns: [{ metadata: { tin: '1000999999', financialYear: '2024/25', periodFrom: '', periodTo: '' } }],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].financialYear, '2024/25');
+  assert.equal(records[0].salesAmount, 982854540);
+  assert.equal(records[0].recordCount, 1);
+  assert.equal(records[0].transactionRows?.[0].taxpayerTin, '1000358204');
+});
+
+test('IT vs EFRIS sales compares only matching financial years and calculates IT less EFRIS', async () => {
+  const { buildExternalVarianceAnalysis } = await import('../src/engine/riskAndValidationEngine.ts');
+  const returns = [
+    {
+      id: 'return-2024', metadata: { financialYear: '2024/25' },
+      fields: { prftLossCrdtTotSales: { value: 900000000, manualOverride: undefined } },
+      sectionAvailability: { profitAndLoss: true },
+    },
+    {
+      id: 'return-2025', metadata: { financialYear: '2025/26' },
+      fields: { prftLossCrdtTotSales: { value: 1200000000, manualOverride: undefined } },
+      sectionAvailability: { profitAndLoss: true },
+    },
+  ];
+  const records = [
+    { id: 'efris-2024', sourceType: 'efris_sales', financialYear: '2024/25', salesAmount: 982854540, purchasesAmount: null, taxAmount: null },
+    { id: 'efris-2025', sourceType: 'efris_sales', financialYear: '2025/26', salesAmount: 1150000000, purchasesAmount: null, taxAmount: null },
+  ];
+  const result = buildExternalVarianceAnalysis(returns, records);
+  const fy2024 = result[0].salesRows.find((row) => row.id === 'ext_efris');
+  const fy2025 = result[1].salesRows.find((row) => row.id === 'ext_efris');
+  assert.equal(fy2024?.returnAmount, 900000000);
+  assert.equal(fy2024?.externalAmount, 982854540);
+  assert.equal(fy2024?.varianceAmount, -82854540);
+  assert.equal(fy2025?.varianceAmount, 50000000);
+  assert.equal(fy2025?.status, 'REVIEW');
+});
+
+test('EFRIS sales rows with missing or non-matching Seller TIN are not imported', async () => {
+  const csv = [
+    'Financial Year,Seller TIN,Legal Name,Date,FDN / Invoice No,Net Amount Ugx',
+    '2024/25,1000999999,OTHER LTD,05/11/2024,FDN-1,1000000',
+    '2024/25,,UNKNOWN,06/11/2024,FDN-2,2000000',
+  ].join('\n');
+  const file = new File([csv], 'efris-sales.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'efris_sales',
+    sheet: inspected.sheets[0],
+    mapping: inspected.sheets[0].suggestedMapping,
+    workspaceReturns: [],
+    activeTaxpayerTin: '1000358204',
+  });
+  assert.equal(records.length, 0);
+});
