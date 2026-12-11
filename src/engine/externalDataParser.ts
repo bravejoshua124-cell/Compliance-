@@ -83,6 +83,16 @@ export interface ColumnMappingConfig {
   descriptionCol: string;
   returnNumberCol: string;
   grossUpWhtSalesAt6Pct: boolean;
+  vatStandardRatedSalesCol?: string;
+  vatZeroRatedSalesCol?: string;
+  vatExemptSalesCol?: string;
+  vatCapitalGoodsSalesCol?: string;
+  vatOutputTaxCol?: string;
+  vatDeemedSalesCol?: string;
+  vatLocalPurchasesCol?: string;
+  vatImportPurchasesCol?: string;
+  vatInputTaxCol?: string;
+  vatImportedServicesCol?: string;
 }
 
 export interface InspectedExternalSheet {
@@ -360,12 +370,14 @@ function suggestMappingForHeaders(
   const descriptionCol = findBestHeaderCol(headers, [/item\s*name/i, /business\s*activity/i, /payment\s*nature/i, /^description$/i]);
   const returnNumberCol = findBestHeaderCol(headers, [/return\s*number/i, /wht\s*return\s*no/i]);
 
+  const isVat = sourceType === 'vat_return';
   return {
     fyCol,
     dateCol,
-    salesCol: salesCol === purchasesCol && sourceType === 'efris_purchases' ? '' : salesCol,
-    purchasesCol: purchasesCol === salesCol && (sourceType === 'efris_sales' || sourceType === 'ifmis' || sourceType === 'wht_sales') ? '' : purchasesCol,
-    taxCol,
+    // VAT returns contain distinct tax bases. Do not auto-map a single category as total turnover.
+    salesCol: isVat ? '' : salesCol === purchasesCol && sourceType === 'efris_purchases' ? '' : salesCol,
+    purchasesCol: isVat ? '' : purchasesCol === salesCol && (sourceType === 'efris_sales' || sourceType === 'ifmis' || sourceType === 'wht_sales') ? '' : purchasesCol,
+    taxCol: isVat ? '' : taxCol,
     counterpartyCol,
     refCol,
     taxpayerTinCol,
@@ -376,6 +388,16 @@ function suggestMappingForHeaders(
     descriptionCol,
     returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
+    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated[\s_-]*sales/i, /standard[\s_-]*rated.*amount/i]) : '',
+    vatZeroRatedSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales/i, /zero[\s_-]*rated.*amount/i]) : '',
+    vatExemptSalesCol: isVat ? findBestHeaderCol(headers, [/exempt.*sales/i, /exempt.*local/i]) : '',
+    vatCapitalGoodsSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\s_-]*goods.*sold/i, /capital[\s_-]*goods[\s_-]*sales/i]) : '',
+    vatOutputTaxCol: isVat ? findBestHeaderCol(headers, [/output[\s_-]*vat/i, /vat[\s_-]*charged/i, /vat[\s_-]*on[\s_-]*sales/i]) : '',
+    vatDeemedSalesCol: isVat ? findBestHeaderCol(headers, [/deemed.*sales/i, /deemed.*suppl/i]) : '',
+    vatLocalPurchasesCol: isVat ? findBestHeaderCol(headers, [/local.*purchases/i, /domestic.*purchases/i]) : '',
+    vatImportPurchasesCol: isVat ? findBestHeaderCol(headers, [/import.*purchases/i, /purchases.*import/i]) : '',
+    vatInputTaxCol: isVat ? findBestHeaderCol(headers, [/input[\s_-]*vat/i, /vat[\s_-]*on[\s_-]*purchases/i]) : '',
+    vatImportedServicesCol: isVat ? findBestHeaderCol(headers, [/imported[\s_-]*services/i]) : '',
   };
 }
 
@@ -654,6 +676,7 @@ export function buildExternalRecordsFromSheet(params: {
       samples: ExternalDataSampleRow[];
       transactions: import('../types/ura').ExternalTransactionRecord[];
       transactionsTruncated: boolean;
+      vatBreakdown: import('../types/ura').VatReturnBreakdown;
     }
   >();
 
@@ -671,6 +694,19 @@ export function buildExternalRecordsFromSheet(params: {
     const salesRaw = mapping.salesCol ? toNumber(row[mapping.salesCol]) : null;
     const purchRaw = mapping.purchasesCol ? toNumber(row[mapping.purchasesCol]) : null;
     const taxRaw = mapping.taxCol ? toNumber(row[mapping.taxCol]) : null;
+    const vatColumns = {
+      standardRatedSales: mapping.vatStandardRatedSalesCol ? toNumber(row[mapping.vatStandardRatedSalesCol]) : null,
+      zeroRatedSales: mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
+      exemptSales: mapping.vatExemptSalesCol ? toNumber(row[mapping.vatExemptSalesCol]) : null,
+      capitalGoodsSales: mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
+      outputVat: mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
+      deemedSales: mapping.vatDeemedSalesCol ? toNumber(row[mapping.vatDeemedSalesCol]) : null,
+      localPurchases: mapping.vatLocalPurchasesCol ? toNumber(row[mapping.vatLocalPurchasesCol]) : null,
+      importPurchases: mapping.vatImportPurchasesCol ? toNumber(row[mapping.vatImportPurchasesCol]) : null,
+      inputVat: mapping.vatInputTaxCol ? toNumber(row[mapping.vatInputTaxCol]) : null,
+      importedServices: mapping.vatImportedServicesCol ? toNumber(row[mapping.vatImportedServicesCol]) : null,
+    };
+    const hasVatValues = Object.values(vatColumns).some((value) => value !== null);
 
     const computedSales =
       salesRaw !== null
@@ -680,7 +716,7 @@ export function buildExternalRecordsFromSheet(params: {
         : null;
 
     // Skip rows with no monetary data at all
-    if (computedSales === null && purchRaw === null && taxRaw === null) continue;
+    if (computedSales === null && purchRaw === null && taxRaw === null && !hasVatValues) continue;
 
     let grp = grouped.get(fy);
     if (!grp) {
@@ -696,6 +732,11 @@ export function buildExternalRecordsFromSheet(params: {
         samples: [],
         transactions: [],
         transactionsTruncated: false,
+        vatBreakdown: {
+          standardRatedSales: null, zeroRatedSales: null, exemptSales: null,
+          capitalGoodsSales: null, outputVat: null, deemedSales: null,
+          localPurchases: null, importPurchases: null, inputVat: null, importedServices: null,
+        },
       };
       grouped.set(fy, grp);
     }
@@ -711,6 +752,12 @@ export function buildExternalRecordsFromSheet(params: {
     if (taxRaw !== null) {
       grp.taxSum += taxRaw;
       grp.hasTax = true;
+    }
+    for (const key of Object.keys(vatColumns) as Array<keyof typeof vatColumns>) {
+      const value = vatColumns[key];
+      if (value !== null) {
+        grp.vatBreakdown[key] = Number(((grp.vatBreakdown[key] ?? 0) + value).toFixed(2));
+      }
     }
     grp.count += 1;
 
@@ -811,6 +858,7 @@ export function buildExternalRecordsFromSheet(params: {
         sampleRows: g.samples,
         transactionRows: g.transactions,
         transactionRowsTruncated: g.transactionsTruncated,
+        vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
       });
       continue;
     }
@@ -915,6 +963,7 @@ export function buildExternalRecordsFromSheet(params: {
       sampleRows: g.samples,
       transactionRows: g.transactions,
       transactionRowsTruncated: g.transactionsTruncated,
+      vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
     });
   }
 
