@@ -18,6 +18,8 @@ export interface IfmisEfrisMatch {
   efrisAmountExclusive: number | null;
   exclusiveDifference: number | null;
   payerAppears: boolean | null;
+  potentialUndeclaredSales: boolean;
+  potentialSalesAmountInclusive: number | null;
 }
 
 export interface IfmisEfrisReconciliation {
@@ -26,6 +28,8 @@ export interface IfmisEfrisReconciliation {
   amountsAgree: number;
   amountDifferences: number;
   notFound: number;
+  potentialUndeclaredCount: number;
+  potentialUndeclaredAmountInclusive: number;
   rows: IfmisEfrisMatch[];
   truncated: boolean;
 }
@@ -52,6 +56,10 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
     if (!fdn) return {
       id: payment.id, payment, invoice: null, status: 'No FDN – unable to verify',
       fdnAmountInclusive, efrisAmountExclusive: null, exclusiveDifference: null, payerAppears: null,
+      potentialUndeclaredSales: true,
+      potentialSalesAmountInclusive: payment.ifmisInvoiceAmountPaid ?? payment.amount ?? payment.ifmisEftAmount ?? null,
+      potentialUndeclaredSales: true,
+      potentialSalesAmountInclusive: payment.ifmisInvoiceAmountPaid ?? payment.amount ?? payment.ifmisEftAmount ?? null,
     };
 
     const matches = invoices.filter((invoice) => normalized(invoice.reference) === fdn);
@@ -68,12 +76,16 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
       id: payment.id, payment, invoice, status: 'Payer not shown on the FDN invoice',
       fdnAmountInclusive, efrisAmountExclusive: invoice.netAmount ?? null,
       exclusiveDifference: null, payerAppears: false,
+      potentialUndeclaredSales: true,
+      potentialSalesAmountInclusive: payment.ifmisInvoiceAmountPaid ?? payment.amount ?? payment.ifmisEftAmount ?? null,
     };
 
     if (fdnAmountInclusive === null || !Number.isFinite(fdnAmountInclusive)) return {
       id: payment.id, payment, invoice, status: 'FDN amount unavailable',
       fdnAmountInclusive: null, efrisAmountExclusive: invoice.netAmount ?? null,
-      exclusiveDifference: null, payerAppears: true,
+      exclusiveDifference: null, payerAppears: false,
+      potentialUndeclaredSales: false, potentialSalesAmountInclusive: null,
+      potentialUndeclaredSales: false, potentialSalesAmountInclusive: null,
     };
 
     if (invoice.taxAmount === null || invoice.netAmount === null ||
@@ -92,6 +104,7 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
         : 'Possible different / omitted transaction – amounts differ',
       fdnAmountInclusive, efrisAmountExclusive: invoice.netAmount,
       exclusiveDifference, payerAppears: true,
+      potentialUndeclaredSales: false, potentialSalesAmountInclusive: null,
     };
   });
 
@@ -101,6 +114,8 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
     amountsAgree: rows.filter((row) => row.status === 'Invoice issued – exclusive amounts agree').length,
     amountDifferences: rows.filter((row) => row.status === 'Possible different / omitted transaction – amounts differ').length,
     notFound: rows.filter((row) => row.status === 'FDN not found in EFRIS – review').length,
+    potentialUndeclaredCount: rows.filter((row) => row.potentialUndeclaredSales).length,
+    potentialUndeclaredAmountInclusive: rows.reduce((sum, row) => sum + (row.potentialUndeclaredSales ? row.potentialSalesAmountInclusive ?? 0 : 0), 0),
     rows,
     truncated: records.some((record) =>
       (record.sourceType === 'ifmis' || record.sourceType === 'efris_sales') &&
