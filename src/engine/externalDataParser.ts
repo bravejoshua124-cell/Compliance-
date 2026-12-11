@@ -977,7 +977,7 @@ export function buildExternalRecordsFromSheet(params: {
 
     if (sourceType === 'vat_return' && pLabel) {
       const parsedPeriodDate = parseFlexibleDateToDmy(pLabel);
-      const periodMatch = parsedPeriodDate?.match(/^\\d{2}\\/(\\d{2})\\/(\\d{4})$/);
+      const periodMatch = parsedPeriodDate?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       const periodKey = periodMatch ? `${periodMatch[2]}-${periodMatch[1]}` : null;
       const key = periodKey || pLabel.toLowerCase();
       let periodDetail = grp.vatPeriods.get(key);
