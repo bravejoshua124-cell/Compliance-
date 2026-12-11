@@ -394,6 +394,19 @@ export interface ExternalTransactionRecord {
   sourceRow: number;
 }
 
+export interface VatReturnBreakdown {
+  standardRatedSales: number | null;
+  zeroRatedSales: number | null;
+  exemptSales: number | null;
+  capitalGoodsSales: number | null;
+  outputVat: number | null;
+  deemedSales: number | null;
+  localPurchases: number | null;
+  importPurchases: number | null;
+  inputVat: number | null;
+  importedServices: number | null;
+}
+
 export interface ExternalSummaryRecord {
   id: string;
   sourceType: ExternalSourceType;
@@ -410,6 +423,8 @@ export interface ExternalSummaryRecord {
   sampleRows?: ExternalDataSampleRow[];
   transactionRows?: ExternalTransactionRecord[];
   transactionRowsTruncated?: boolean;
+  /** Separate VAT return bases retained independently; never summed into generic sales/purchases. */
+  vatBreakdown?: VatReturnBreakdown;
 }
 
 export interface TaxpayerWorkspace {

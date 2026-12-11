@@ -189,3 +189,65 @@ test('WHT arithmetic check compares amount paid, reported rate, deduction and re
   const incomplete = assessWhtTaxCalculation({ ...payment, taxRate: null });
   assert.equal(incomplete.status, 'INSUFFICIENT DATA');
 });
+
+
+test('VAT import keeps each declared tax base separate and does not infer generic turnover', async () => {
+  const csv = [
+    'Financial Year,Month-Year,Standard Rated Sales,Zero Rated Sales,Exempt Local Sales,Capital Goods Sold (Business Assets),VAT Charged,Local Purchases,Imported Services,Input VAT',
+    '2024/25,Jul-2024,100000000,20000000,5000000,3000000,18000000,40000000,2000000,7200000',
+    '2024/25,Aug-2024,110000000,10000000,6000000,0,19800000,45000000,1000000,8100000',
+  ].join('\n');
+  const file = new File([csv], 'vat-monthly-summary.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  assert.equal(inspected.suggestedSourceType, 'vat_return');
+  const sheet = inspected.sheets[0];
+  const mapping = sheet.suggestedMapping;
+  assert.equal(mapping.salesCol, '');
+  assert.equal(mapping.purchasesCol, '');
+  assert.equal(mapping.taxCol, '');
+  assert.equal(mapping.vatStandardRatedSalesCol, 'Standard Rated Sales');
+  assert.equal(mapping.vatZeroRatedSalesCol, 'Zero Rated Sales');
+  assert.equal(mapping.vatExemptSalesCol, 'Exempt Local Sales');
+  assert.equal(mapping.vatOutputTaxCol, 'VAT Charged');
+  assert.equal(mapping.vatLocalPurchasesCol, 'Local Purchases');
+  assert.equal(mapping.vatImportedServicesCol, 'Imported Services');
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet,
+    mapping,
+    workspaceReturns: [],
+  });
+  assert.equal(records.length, 1);
+  const record = records[0];
+  assert.equal(record.salesAmount, null);
+  assert.equal(record.purchasesAmount, null);
+  assert.equal(record.taxAmount, null);
+  assert.equal(record.vatBreakdown?.standardRatedSales, 210000000);
+  assert.equal(record.vatBreakdown?.zeroRatedSales, 30000000);
+  assert.equal(record.vatBreakdown?.exemptSales, 11000000);
+  assert.equal(record.vatBreakdown?.capitalGoodsSales, 3000000);
+  assert.equal(record.vatBreakdown?.outputVat, 37800000);
+  assert.equal(record.vatBreakdown?.localPurchases, 85000000);
+  assert.equal(record.vatBreakdown?.importedServices, 3000000);
+  assert.equal(record.vatBreakdown?.inputVat, 15300000);
+});
+
+test('VAT import preserves missing category values as null rather than zero', async () => {
+  const csv = [
+    'Financial Year,Month-Year,Standard Rated Sales,Zero Rated Sales,Exempt Local Sales',
+    '2024/25,Jul-2024,100000000,,',
+  ].join('\n');
+  const file = new File([csv], 'vat-incomplete.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'vat_return',
+    sheet: inspected.sheets[0],
+    mapping: inspected.sheets[0].suggestedMapping,
+    workspaceReturns: [],
+  });
+  assert.equal(records[0].vatBreakdown?.standardRatedSales, 100000000);
+  assert.equal(records[0].vatBreakdown?.zeroRatedSales, null);
+  assert.equal(records[0].vatBreakdown?.exemptSales, null);
+});
