@@ -393,7 +393,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   </tr>
                   <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">EFRIS issued sales</th>
-                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('efris_sales', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate)}</td>; })}
+                    {comparisonYears.map((fy) => { const e = getEvidenceAmount('efris_sales', fy); return <td key={fy} className="px-3 py-3 text-right">{comparisonCell(e.amount, e.duplicate, e.incomplete)}</td>; })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
                     <th className="sticky left-0 border-r border-slate-100 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-800">IT less VAT</th>
