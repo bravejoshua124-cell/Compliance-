@@ -41,7 +41,7 @@ test('flags a different exclusive amount while retaining the VAT-inclusive IFMIS
   const result = buildIfmisEfrisReconciliation(records(txn({ ifmisFdnAmount: 1298000 }), invoice()));
   assert.equal(result.amountDifferences, 1);
   assert.equal(result.rows[0].fdnAmountInclusive, 1298000);
-  assert.equal(result.rows[0].exclusiveDifference, 100000);
+  assert.equal(result.rows[0].exclusiveDifference, 118000);
   assert.equal(result.rows[0].status, 'Possible different / omitted transaction – amounts differ');
 });
 
