@@ -460,12 +460,21 @@ export function suggestExternalColumnMapping(
 }
 
 function buildPeriodwiseVatRows(grid: unknown[][]): { headers: string[]; rows: Array<Record<string, unknown>>; reportTaxpayerTin?: string } | null {
-  const headerIndex = grid.findIndex((row) =>
-    row.some((cell) => /month[- ]year/i.test(String(cell ?? ''))) &&
+  const monthHeaderIndex = grid.findIndex((row) =>
+    row.some((cell) => /month[- ]year/i.test(String(cell ?? '')))
+  );
+  if (monthHeaderIndex < 2) return null;
+  const hasSerialHeader = grid.slice(0, monthHeaderIndex + 1).some((row) =>
     row.some((cell) => /sr\.?\s*no/i.test(String(cell ?? '')))
   );
-  if (headerIndex < 2) return null;
-  const metadataText = grid.slice(0, headerIndex).flat().map((v) => String(v ?? '')).join(' ');
+  if (!hasSerialHeader) return null;
+  let headerIndex = monthHeaderIndex;
+  for (let r = monthHeaderIndex + 1; r < Math.min(grid.length, monthHeaderIndex + 3); r++) {
+    const rowText = (grid[r] || []).map((cell) => String(cell ?? '')).join(' ');
+    if (/amount/i.test(rowText) && /tax/i.test(rowText)) headerIndex = r;
+    else break;
+  }
+  const metadataText = grid.slice(0, monthHeaderIndex).flat().map((v) => String(v ?? '')).join(' ');
   const tinMatch = metadataText.match(/TIN\s*of\s*Taxpayer\s*[:\-]?\s*(\d{8,12})/i);
   const headerRows = grid.slice(Math.max(0, headerIndex - 2), headerIndex + 1);
   const width = Math.max(...headerRows.map((row) => row.length));
