@@ -1165,7 +1165,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </div>
         {externalRecords.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            No VAT, EFRIS, IFMIS, or WHT files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to quantify sales and expense variances.
+            No VAT, EFRIS, IFMIS, WHT, or PAYE files uploaded yet for {workspace.name}. Upload spreadsheets or enter summaries above to examine declarations against third-party evidence.
           </div>
         ) : (
           <div className="overflow-x-auto">
