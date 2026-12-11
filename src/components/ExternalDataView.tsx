@@ -145,8 +145,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the supplier / taxpayer TIN column before importing IFMIS payments. The supplier TIN is the unique identifier for the IFMIS–EFRIS comparison.' });
       return;
     }
-    if (selectedSourceType === 'ifmis' && (!mapping.ifmisFdnCol || !mapping.ifmisFdnAmountCol || !mapping.ifmisBuyerTinCol)) {
-      setStatusMsg({ type: 'err', text: 'Map the FDN, FDN Amount and Buyer / Vote TIN columns before importing IFMIS payments. The buyer TIN is required for comparison with the buyer TIN on EFRIS invoices.' });
+    if (selectedSourceType === 'ifmis' && !mapping.ifmisBuyerTinCol) {
+      setStatusMsg({ type: 'err', text: 'Map the Buyer / Vote TIN column before importing IFMIS payments. FDN is optional; where it is absent or has no matching EFRIS invoice, the available IFMIS payment amount is treated as VAT-inclusive and converted at the standard 18% rate.' });
       return;
     }
     if (selectedSourceType === 'vat_return' && !activeSheet?.reportTaxpayerTin) {
@@ -483,7 +483,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
             <strong>VAT sales basis:</strong> zero-rated local and export sales, exempt local sales, standard-rated VAT-charged sales and standard-rated deemed sales. Capital goods disposals and imported services are excluded from operating sales. Missing evidence is not treated as zero. Multiple uploads for the same source and year are flagged rather than added together.
           </div>
-          <div className="px-4 pb-3 text-xs text-slate-500">The figure is the aggregate positive VAT-exclusive difference between IFMIS FDN payments and issued EFRIS invoices, compared by buyer TIN and financial year. It is an examination lead, not an assessment. Incomplete VAT-basis groups are excluded from the headline figure and disclosed in the analysis metadata below.</div>
+          <div className="px-4 pb-3 text-xs text-slate-500">The figure is the aggregate positive VAT-exclusive difference between IFMIS payments and issued EFRIS invoices, compared by buyer TIN and financial year. Where no FDN or no unique corresponding EFRIS invoice is available, the IFMIS payment amount is treated as VAT-inclusive and converted at 18% (gross ÷ 1.18). This is a working assumption requiring officer validation of the applicable VAT treatment; the result is an examination lead, not an assessment.</div>
           <details className="border-t border-slate-100 px-4 py-3">
             <summary className="cursor-pointer text-xs font-semibold text-slate-700">Analysis metadata · buyer-level reconciliation and verification status</summary>
             <div className="mt-3 space-y-3">
@@ -494,12 +494,12 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     <span className={row.complete ? row.positiveVarianceExclusive > 1 ? 'font-semibold text-amber-800' : 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.verificationStatus}</span>
                   </div>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    <div><div className="text-slate-500">IFMIS FDN payments (gross)</div><div className="font-semibold tabular-nums">{formatUgx(row.ifmisPaymentTotalInclusive)}</div></div>
+                    <div><div className="text-slate-500">IFMIS payments (VAT-inclusive)</div><div className="font-semibold tabular-nums">{formatUgx(row.ifmisPaymentTotalInclusive)}</div></div>
                     <div><div className="text-slate-500">IFMIS VAT-exclusive</div><div className="font-semibold tabular-nums">{row.ifmisPaymentTotalExclusive === null ? 'Not established' : formatUgx(row.ifmisPaymentTotalExclusive)}</div></div>
                     <div><div className="text-slate-500">EFRIS invoices (VAT-exclusive)</div><div className="font-semibold tabular-nums">{formatUgx(row.efrisInvoiceTotalExclusive)}</div></div>
                     <div><div className="text-slate-500">Variance</div><div className="font-semibold tabular-nums">{row.varianceExclusive === null ? 'Not established' : formatSignedUgx(row.varianceExclusive)}</div></div>
                   </div>
-                  <div className="mt-2 text-slate-500">{row.ifmisFdnCount} unique FDN(s) · {row.efrisInvoiceCount} EFRIS invoice(s) · {row.unmatchedFdnCount} unmatched FDN(s) · {row.duplicateFdnRows} duplicate IFMIS row(s)</div>
+                  <div className="mt-2 text-slate-500">{row.ifmisFdnCount} unique FDN(s) · {row.efrisInvoiceCount} EFRIS invoice(s) · {row.unmatchedFdnCount} payment(s) without FDN · {row.duplicateFdnRows} duplicate IFMIS row(s)</div><div className="mt-1 text-slate-600">VAT extraction method: {row.vatBasisMethod}. Where the 18% fallback is used, confirm whether the underlying supply was standard-rated before relying on the figure.</div>
                   {row.reviewReasons.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4 text-amber-800">{row.reviewReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
                   {row.verificationStatus === 'Requires debtor/timing verification' && <p className="mt-2 text-slate-600">Verify against opening debtors and payment allocations, including advances, retentions, part-payments and invoice/payment timing differences before concluding that sales were undeclared.</p>}
                 </div>
