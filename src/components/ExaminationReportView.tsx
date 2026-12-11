@@ -150,11 +150,13 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
               {riskRegister.map((entry) => (
                 <div key={entry.id} className="break-inside-avoid border border-slate-300 p-3 text-[10px]">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div><div className="font-semibold uppercase text-slate-500">{entry.severity} · {entry.category} · {entry.financialYear}</div><h3 className="mt-0.5 text-xs font-bold">{entry.title}</h3></div>
+                    <div><div className="font-semibold uppercase text-slate-500">Priority {entry.priorityRank} · {entry.severity} · {entry.category} · {entry.financialYear}</div><h3 className="mt-0.5 text-xs font-bold">{entry.title}</h3></div>
                     <div className="font-semibold">{entry.status}</div>
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div><strong>Variance / movement:</strong> {money(entry.variance)}{entry.variancePercent !== null ? ` · ${entry.variancePercent}%` : ''}</div>
+                    <div><strong>Amount in issue / movement:</strong> {money(entry.variance)}{entry.variancePercent !== null ? ` · ${entry.variancePercent}%` : ''}</div>
+                    <div><strong>Evidence basis:</strong> {entry.evidenceBasis}</div>
+                    <div className="sm:col-span-2"><strong>Priority basis:</strong> {entry.priorityBasis}</div>
                     <div><strong>Evidence value:</strong> Not separately quantified</div>
                     <div className="sm:col-span-2"><strong>Rationale:</strong> {entry.rationale}</div>
                     <div><strong>Suggested documents:</strong><ul className="mt-1 list-disc pl-4">{entry.suggestedDocuments.map((document) => <li key={document}>{document}</li>)}</ul></div>
