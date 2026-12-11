@@ -394,7 +394,7 @@ test('EFRIS sales import selects Net Amount plus LED Payable and filters strictl
     '2024-25,05/11/2024,1000358204,BLOCK TECHNICAL SERVICES LTD,1000211109,UNHCR,FDN-001,982854540,0,982854540,176913817.20',
     '2024-25,22/12/2024,1000999999,OTHER SUPPLIER,1000028732,MINISTRY OF WORKS,FDN-002,1158443693,0,1158443693,208519864.80',
     '2024-25,28/12/2024,,UNKNOWN SELLER,1000028732,MINISTRY OF WORKS,FDN-003,5000000,0,5000000,900000',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'efris-sales-extract.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
   assert.equal(inspected.suggestedSourceType, 'efris_sales');
@@ -451,7 +451,7 @@ test('EFRIS sales rows with missing or non-matching Seller TIN are not imported'
     'Financial Year,Seller TIN,Legal Name,Date,FDN / Invoice No,Net Amount Ugx',
     '2024/25,1000999999,OTHER LTD,05/11/2024,FDN-1,1000000',
     '2024/25,,UNKNOWN,06/11/2024,FDN-2,2000000',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'efris-sales.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
   const records = buildExternalRecordsFromSheet({
