@@ -78,7 +78,6 @@ import {
 } from './components/UploadAndProfileViews';
 import { ExternalDataView } from './components/ExternalDataView';
 import { PurchasesAnalysisView } from './components/PurchasesAnalysisView';
-import { PurchasesAnalysisView } from './components/PurchasesAnalysisView';
 import { SourceTraceDrawer } from './components/SourceTraceDrawer';
 import { ExaminationReportView } from './components/ExaminationReportView';
 
@@ -674,10 +673,6 @@ export default function App() {
               externalRecords={externalRecords}
               onNavigate={setActiveView}
             />
-          )}
-
-          {activeView === 'purchases' && (
-            <PurchasesAnalysisView workspace={activeWorkspace} sortedReturns={sortedReturns} externalRecords={externalRecords} onNavigate={setActiveView} />
           )}
 
           {activeView === 'profile' && (
