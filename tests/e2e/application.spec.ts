@@ -140,7 +140,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await page.getByRole('button', { name: 'Upload Returns', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Upload supporting sales evidence' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Upload supporting evidence' })).toBeVisible();
     const taxpayerTin = (await page.locator('div.font-mono').first().innerText()).trim();
     await page.getByRole('button', { name: 'Choose EFRIS sales file' }).click();
     const csv = [
