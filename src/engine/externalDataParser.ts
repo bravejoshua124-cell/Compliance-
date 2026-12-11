@@ -632,7 +632,7 @@ export async function inspectExternalFile(
 }
 
 function normalizeTinForMatch(raw: unknown): string {
-  return String(raw ?? '').replace(/\\D/g, '');
+  return String(raw ?? '').replace(/\D/g, '');
 }
 
 function toNumber(raw: unknown): number | null {
