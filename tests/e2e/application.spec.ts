@@ -42,6 +42,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await expect(page.locator('main').getByRole('heading', { name: /DUCTUS PHARMACEUTICALS LIMITED/i })).toBeVisible();
 
+    await page.getByRole('button', { name: 'Examination', exact: true }).click();
     await page.getByRole('button', { name: 'Statement of Cash Flows' }).click();
     await expect(page.getByRole('heading', { name: /Statement of Cash Flows \(Indirect Method/i })).toBeVisible();
     await expect(page.getByText('Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative proxy, not confirmed cash movement.')).toBeVisible();
@@ -59,6 +60,7 @@ test.describe('URA analysis application', () => {
   test('records structured officer examination findings against a risk indicator', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Examination', exact: true }).click();
     await page.getByRole('button', { name: 'Findings & Officer Review' }).click();
     await expect(page.getByText('Officer Findings Register:')).toBeVisible();
 
@@ -104,6 +106,7 @@ test.describe('URA analysis application', () => {
     });
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Reporting', exact: true }).click();
     await page.getByRole('button', { name: 'Examination Working Paper' }).click();
     await expect(page.getByRole('heading', { name: 'Return Examination Working Paper' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '1. Examination overview' })).toBeVisible();
