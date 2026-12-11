@@ -233,25 +233,22 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
   const renderStatus = (status: StandardCheckStatus) => {
     const Icon =
-      status === 'PASS'
-        ? CheckCircle2
-        : status === 'FAILED'
-        ? AlertCircle
-        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
-        ? AlertTriangle
-        : Info;
+      status === 'PASS' ? CheckCircle2 :
+      status === 'FAILED' ? AlertCircle :
+      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? AlertTriangle : Info;
     const tone =
-      status === 'PASS'
-        ? 'text-emerald-700'
-        : status === 'FAILED'
-        ? 'text-rose-700'
-        : status === 'REVIEW' || status === 'INSUFFICIENT DATA'
-        ? 'text-amber-700'
-        : 'text-slate-500';
+      status === 'PASS' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' :
+      status === 'FAILED' ? 'text-rose-700 bg-rose-50 border-rose-200' :
+      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? 'text-amber-800 bg-amber-50 border-amber-200' :
+      'text-slate-600 bg-slate-50 border-slate-200';
+    const label =
+      status === 'PASS' ? 'Consistent' :
+      status === 'FAILED' ? 'Difference flagged' :
+      status === 'REVIEW' ? 'Needs checking' :
+      status === 'INSUFFICIENT DATA' ? 'Missing information' : 'Not applicable';
     return (
-      <span className={`inline-flex items-center gap-1 font-semibold whitespace-nowrap ${tone}`}>
-        <Icon className="h-3.5 w-3.5 shrink-0" />
-        {status}
+      <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${tone}`}>
+        <Icon className="h-3.5 w-3.5 shrink-0" />{label}
       </span>
     );
   };
@@ -260,43 +257,28 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Uploaded 3rd-Party Schedules</div>
-          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
-            {kpiSummary.datasetCount}
-          </div>
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="text-xs text-slate-500">Evidence files added</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{kpiSummary.datasetCount}</div>
+          <p className="mt-1 text-[11px] text-slate-500">Uploaded schedules and manual summaries.</p>
         </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Financial Years Covered</div>
-          <div className="mt-1 font-mono-num text-xl font-semibold text-slate-900">
-            {kpiSummary.coveredFys}
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="text-xs text-slate-500">Financial years covered</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{kpiSummary.coveredFys}</div>
+          <p className="mt-1 text-[11px] text-slate-500">Years represented by the evidence.</p>
         </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Max Sales Shortfall vs 3rd-Party</div>
-          <div
-            className={`mt-1 font-mono-num text-lg font-semibold ${
-              kpiSummary.maxShortfall ? 'text-rose-700' : 'text-slate-900'
-            }`}
-          >
-            {kpiSummary.maxShortfall ? `UGX ${formatUgx(kpiSummary.maxShortfall)}` : 'None flagged'}
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="text-xs text-slate-500">Largest sales difference</div>
+          <div className={`mt-1 text-lg font-semibold tabular-nums ${kpiSummary.maxShortfall ? 'text-rose-700' : 'text-slate-900'}`}>{kpiSummary.maxShortfall ? 'UGX ' + formatUgx(kpiSummary.maxShortfall) : 'None identified'}</div>
+          <p className="mt-1 text-[11px] text-slate-500">Largest gap between declared sales and available third-party figures.</p>
         </div>
-        <div className="border border-slate-200 bg-white p-3.5">
-          <div className="text-xs text-slate-500">Max Unsupported Purchases Gap</div>
-          <div
-            className={`mt-1 font-mono-num text-lg font-semibold ${
-              kpiSummary.maxUnsupported ? 'text-amber-700' : 'text-slate-900'
-            }`}
-          >
-            {kpiSummary.maxUnsupported
-              ? `UGX ${formatUgx(kpiSummary.maxUnsupported)}`
-              : 'None flagged'}
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="text-xs text-slate-500">Largest expense evidence gap</div>
+          <div className={`mt-1 text-lg font-semibold tabular-nums ${kpiSummary.maxUnsupported ? 'text-amber-700' : 'text-slate-900'}`}>{kpiSummary.maxUnsupported ? 'UGX ' + formatUgx(kpiSummary.maxUnsupported) : 'None identified'}</div>
+          <p className="mt-1 text-[11px] text-slate-500">Expenses needing more supporting evidence.</p>
         </div>
-      </div>
+      </section>
 
       {/* Ingestion Panel */}
       <div className="border border-slate-200 bg-white">
@@ -815,86 +797,61 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </div>
       </div>
 
-      {/* Sales & Claimed Expenses Variance Analysis Tables */}
+      {/* Plain-language examination results */}
       {sortedReturns.length > 0 && (
-        <div className="space-y-4">
+        <section className="space-y-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">What needs attention?</h3>
+            <p className="mt-1 text-xs text-slate-600">These checks compare the taxpayer’s return with the evidence uploaded above. A difference is a reason to review the records, not an automatic tax assessment.</p>
+          </div>
           {varianceByYear.map((yr) => {
             const ret = sortedReturns.find((r) => r.id === yr.returnId);
-            const days = ret
-              ? getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo)
-              : null;
+            const days = ret ? getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo) : null;
             const isShort = days !== null && days < 330;
-
+            const rows = [...yr.salesRows, ...yr.expenseRows];
             return (
-              <div key={yr.returnId} className="border border-slate-200 bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-xs text-white">
-                  <div className="font-semibold">
-                    FY {yr.financialYear}
-                    {isShort ? ` (Short Period: ${days}d)` : ''} — Sales & Claimed Expenses Verification
+              <div key={yr.returnId} className="rounded-lg border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Financial year {yr.financialYear}</h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{isShort ? 'Short reporting period (' + days + ' days)' : 'Return figures compared with uploaded evidence'}</p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 font-mono-num text-[11px] text-slate-300">
-                    <span>P&L Sales: UGX {formatUgx(yr.plSales)}</span>
-                    <span>P&L Purchases: UGX {formatUgx(yr.plPurchases)}</span>
-                    <span>
-                      P&L Purchases + Non-Staff Exp.: UGX {formatUgx(yr.plTotalClaimedOutgoings)}
-                    </span>
-                  </div>
+                  <div className="text-right text-[11px] text-slate-500">Declared sales: <strong className="text-slate-800">UGX {formatUgx(yr.plSales)}</strong></div>
                 </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
-                        <th className="px-3 py-2 font-semibold">Verification Area</th>
-                        <th className="px-3 py-2 font-semibold">External Source</th>
-                        <th className="px-3 py-2 text-right font-semibold">Return Baseline (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">External Total (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">Variance (UGX)</th>
-                        <th className="px-3 py-2 text-right font-semibold">Var %</th>
-                        <th className="px-3 py-2 font-semibold">Status</th>
-                        <th className="px-3 py-2 font-semibold">Audit Finding</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {[...yr.salesRows, ...yr.expenseRows].map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-50/70">
-                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
-                            {row.domain}
-                          </td>
-                          <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                            {row.sourceLabel}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-800">
-                            {row.returnAmount !== null ? formatUgx(row.returnAmount) : 'N/A'}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-900 font-medium">
-                            {row.externalAmount !== null ? formatUgx(row.externalAmount) : 'Not uploaded'}
-                          </td>
-                          <td
-                            className={`px-3 py-2 text-right font-mono-num font-semibold ${
-                              row.status === 'FAILED'
-                                ? 'text-rose-700'
-                                : row.status === 'REVIEW'
-                                ? 'text-amber-700'
-                                : 'text-slate-800'
-                            }`}
-                          >
-                            {row.varianceAmount !== null ? formatSignedUgx(row.varianceAmount) : '—'}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono-num text-slate-600">
-                            {row.variancePct !== null ? formatPercent(row.variancePct) : '—'}
-                          </td>
-                          <td className="px-3 py-2">{renderStatus(row.status)}</td>
-                          <td className="px-3 py-2 text-slate-700">{row.finding}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2">
+                  {rows.map((row) => (
+                    <article key={row.id} className="rounded-md border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{row.domain}</div>
+                          <h5 className="mt-1 text-sm font-semibold text-slate-900">{row.sourceLabel}</h5>
+                        </div>
+                        {renderStatus(row.status)}
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <div className="rounded bg-slate-50 p-2">
+                          <div className="text-[10px] text-slate-500">In the tax return</div>
+                          <div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.returnAmount == null ? 'Not available' : 'UGX ' + formatUgx(row.returnAmount)}</div>
+                        </div>
+                        <div className="rounded bg-slate-50 p-2">
+                          <div className="text-[10px] text-slate-500">In the uploaded records</div>
+                          <div className="mt-1 text-xs font-semibold tabular-nums text-slate-900">{row.externalAmount == null ? 'Not uploaded / not mapped' : 'UGX ' + formatUgx(row.externalAmount)}</div>
+                        </div>
+                      </div>
+                      {row.varianceAmount !== null && (
+                        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-500">Difference</span>
+                          <strong className={row.status === 'FAILED' ? 'text-rose-700' : row.status === 'REVIEW' ? 'text-amber-700' : 'text-slate-800'}>{formatSignedUgx(row.varianceAmount)} UGX {row.variancePct !== null ? '(' + formatPercent(row.variancePct) + ')' : ''}</strong>
+                        </div>
+                      )}
+                      <p className="mt-3 border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-700">{row.finding}</p>
+                    </article>
+                  ))}
                 </div>
               </div>
             );
           })}
-        </div>
+        </section>
       )}
 
       {/* Transaction-level EFRIS / WHT reconciliation */}
