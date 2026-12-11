@@ -41,15 +41,7 @@ interface ExternalDataViewProps {
   onDeleteExternalRecord: (recordId: string) => void;
 }
 
-const SOURCE_ORDER: ExternalSourceType[] = [
-  'vat_return',
-  'efris_sales',
-  'efris_purchases',
-  'ifmis',
-  'wht_sales',
-  'wht_purchases',
-  'paye',
-];
+
 
 export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   workspace,
@@ -656,53 +648,25 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
                   {/* Compact preview for sales / payment schedules */}
                   {selectedSourceType !== 'vat_return' && selectedSourceType !== 'paye' && (
-                  <div className="border border-slate-200 bg-white">
-                    <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
-                      File totals by financial year
-                    </div>
-                    {previewAggregated.length === 0 ? (
-                      <div className="p-3 text-xs text-amber-700">
-                        Select at least one relevant numeric column to preview totals.
-                      </div>
-                    ) : (
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
-                            <th className="px-3 py-1.5 font-semibold">Source</th>
-                            <th className="px-3 py-1.5 font-semibold">FY</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Sales / Receipts (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Purchases / Expenses (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Tax / WHT (UGX)</th>
-                            <th className="px-3 py-1.5 text-right font-semibold">Rows</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {previewAggregated.map((rec) => (
-                            <tr key={rec.id}>
-                              <td className="px-3 py-1.5 font-medium text-slate-900">
-                                {EXTERNAL_SOURCE_CATALOG[rec.sourceType].shortLabel}
-                              </td>
-                              <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.salesAmount !== null ? formatUgx(rec.salesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.purchasesAmount !== null ? formatUgx(rec.purchasesAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.taxAmount !== null ? formatUgx(rec.taxAmount) : '—'}
-                              </td>
-                              <td className="px-3 py-1.5 text-right font-mono-num">
-                                {rec.recordCount}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
+                    <section className="space-y-3">
+                      <div><h4 className="text-sm font-semibold text-slate-900">Totals found in this file</h4><p className="mt-1 text-xs text-slate-600">Check the reporting year and amounts before adding this evidence to the examination.</p></div>
+                      {previewAggregated.length === 0 ? <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">No amounts were identified. Open “Check or change how the file columns were identified” and confirm the amount columns.</p> : (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {previewAggregated.map((rec) => {
+                            const meta = EXTERNAL_SOURCE_CATALOG[rec.sourceType];
+                            const amount = meta.tracksSales ? rec.salesAmount : rec.purchasesAmount;
+                            const amountLabel = rec.sourceType === 'ifmis' ? 'Government payments received' : rec.sourceType === 'efris_sales' ? 'Sales invoices issued' : rec.sourceType === 'efris_purchases' ? 'Supplier invoices received' : rec.sourceType === 'wht_sales' ? 'Supplies reported by customers' : 'Supplier payments';
+                            return <article key={rec.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                              <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-700">Financial year {rec.financialYear}</span><span className="text-[11px] text-slate-500">{rec.recordCount} rows</span></div>
+                              <div className="mt-3"><div className="text-[11px] text-slate-500">{amountLabel}</div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{amount == null ? 'Not mapped' : 'UGX ' + formatUgx(amount)}</div></div>
+                              {rec.taxAmount !== null && <div className="mt-2 border-t border-slate-100 pt-2"><div className="text-[11px] text-slate-500">{rec.sourceType.startsWith('wht') ? 'Tax withheld' : 'Tax / VAT amount'}</div><div className="text-sm font-semibold tabular-nums text-slate-800">UGX {formatUgx(rec.taxAmount)}</div></div>}
+                              <p className="mt-2 text-[10px] text-slate-500">{meta.description}</p>
+                            </article>;
+                          })}
+                        </div>
+                      )}
+                    </section>
                   )}
-
 
 
                   {selectedSourceType === 'vat_return' && (
@@ -791,7 +755,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <div>
                   <label className="block font-medium text-slate-700">
                     {selectedSourceType === 'ifmis'
-                      ? 'IFMIS Gross Payments (UGX)'
+                      ? 'Government Payments Received (UGX)'
                       : selectedSourceType === 'wht_sales'
                       ? 'WHT Gross Supplies (UGX)'
                       : `${activeMeta.shortLabel} Sales (UGX)`}
@@ -823,7 +787,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
 
               <div>
                 <label className="block font-medium text-slate-700">
-                  Tax / VAT / WHT Amount (UGX, Optional)
+                  Tax withheld / VAT amount (UGX, optional)
                 </label>
                 <input
                   type="text"
@@ -961,7 +925,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                   })}
                 </tbody>
               </table>
-            </div></div></details>
+            </div></details>
           ) : (
             <p className="px-4 pb-4 text-xs text-slate-500">Add line-by-line EFRIS sales invoices and customer WHT payment schedules to see whether payments relate to issued invoices.</p>
           )}
@@ -1012,7 +976,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                         <div className="mt-0.5 text-[10px] text-slate-500">{whtValidation.note}</div>
                       </td>
                       <td className="px-3 py-2">{row.invoice ? `${row.invoice.transactionDate || 'Date n/a'} · ${row.invoice.reference || 'No FDN'}` : '—'}</td>
-                      <td className="px-3 py-2">{row.status}</td>
+                      <td className="px-3 py-2">{row.status.startsWith('Possible match') ? 'Likely match — confirm' : row.status.startsWith('Possible – partial') ? 'Possible partial payment' : row.status.startsWith('Possible – multiple') ? 'May cover several invoices' : row.status.startsWith('Timing difference') ? 'Timing difference — check' : 'No invoice match found'}</td>
                       <td className="px-3 py-2 text-slate-500">{row.payment.sourceFile} · row {row.payment.sourceRow}</td>
                     </tr>
                     );
