@@ -1,31 +1,33 @@
 import type { ExternalSummaryRecord, ExternalTransactionRecord } from '../types/ura';
 
-export interface IfmisTinVariance {
+export interface IfmisBuyerVariance {
   id: string;
-  taxpayerTin: string;
+  buyerTin: string;
+  buyerName: string;
   financialYear: string;
+  ifmisPaymentTotalInclusive: number;
+  ifmisVatAmount: number | null;
+  ifmisPaymentTotalExclusive: number | null;
+  efrisInvoiceTotalExclusive: number;
+  varianceExclusive: number | null;
+  positiveVarianceExclusive: number;
   ifmisFdnCount: number;
   efrisInvoiceCount: number;
+  unmatchedFdnCount: number;
   duplicateFdnRows: number;
-  ifmisFdnAmountInclusive: number;
-  ifmisVatAmount: number;
-  ifmisAmountExclusive: number;
-  efrisAmountExclusive: number;
-  varianceExclusive: number;
-  positiveVarianceExclusive: number;
   complete: boolean;
+  verificationStatus: 'Requires VAT-basis verification' | 'Requires debtor/timing verification' | 'No positive variance' | 'Incomplete evidence';
   reviewReasons: string[];
 }
 
 export interface IfmisEfrisReconciliation {
   payments: number;
-  taxpayerGroups: number;
-  matchedFdnCount: number;
-  unmatchedFdnCount: number;
-  duplicateFdnRows: number;
+  buyerGroups: number;
+  completeBuyerGroups: number;
+  incompleteBuyerGroups: number;
   potentialUndeclaredCount: number;
   potentialUndeclaredAmountExclusive: number;
-  rows: IfmisTinVariance[];
+  rows: IfmisBuyerVariance[];
   truncated: boolean;
 }
 
@@ -37,19 +39,25 @@ function finiteAmount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function buyerTinFromIfmis(payment: ExternalTransactionRecord): string {
+  return normalized(payment.ifmisBuyerTin || payment.counterpartyTin);
+}
+
 /**
- * Reconciles IFMIS FDN values to issued EFRIS invoices at taxpayer-TIN and
- * financial-year level. The supplier's TIN is the unique taxpayer key.
+ * Third-party sales verification at buyer/payor TIN and financial-year level.
+ * IFMIS rows are first restricted to the active taxpayer as supplier by the
+ * importer. Here, IFMIS buyer TIN is matched to the EFRIS buyer/counterparty
+ * TIN; EFRIS rows belong to the active taxpayer as seller.
  *
- * IFMIS FDN Amount is VAT-inclusive. Its VAT-exclusive base is calculated
- * only where the same FDN is found exactly once in the EFRIS extract for the
- * same supplier TIN and financial year; the invoice's actual VAT amount is
- * deducted. No standard-rate assumption is made. Repeated IFMIS rows for the
- * same TIN/FDN/FY are counted once to avoid duplicate invoice values.
+ * FDN is used only to establish the VAT component of an IFMIS amount where a
+ * unique corresponding EFRIS invoice exists for the same buyer and FY. No
+ * VAT rate is assumed. Where there is no invoice (or VAT evidence is
+ * incomplete), the buyer is retained in metadata but excluded from the
+ * VAT-exclusive headline total until the VAT basis is substantiated.
  *
- * A positive variance means the VAT-exclusive IFMIS FDN base exceeds the
- * VAT-exclusive value of issued EFRIS invoices for that TIN/FY. Incomplete
- * identity or FDN/VAT evidence is disclosed and is not silently treated as 0.
+ * A positive difference is an examination lead. It must be tested against
+ * opening debtors, payment allocations, advances, retentions and timing
+ * differences before being treated as undeclared sales.
  */
 export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]): IfmisEfrisReconciliation {
   const payments = records.filter((record) => record.sourceType === 'ifmis')
@@ -57,142 +65,154 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
   const invoices = records.filter((record) => record.sourceType === 'efris_sales')
     .flatMap((record) => record.transactionRows ?? []);
 
-  const invoiceGroups = new Map<string, ExternalTransactionRecord[]>();
+  const invoiceByFdn = new Map<string, ExternalTransactionRecord[]>();
   for (const invoice of invoices) {
-    const tin = normalized(invoice.taxpayerTin);
-    if (!tin) continue;
-    const key = [tin, invoice.financialYear, normalized(invoice.reference)].join('|');
-    const group = invoiceGroups.get(key) ?? [];
-    group.push(invoice);
-    invoiceGroups.set(key, group);
+    const buyerTin = normalized(invoice.counterpartyTin);
+    const fdn = normalized(invoice.reference);
+    if (!buyerTin || !fdn) continue;
+    const key = [buyerTin, invoice.financialYear, fdn].join('|');
+    const matches = invoiceByFdn.get(key) ?? [];
+    matches.push(invoice);
+    invoiceByFdn.set(key, matches);
   }
 
-  type TinFyGroup = {
+  type BuyerGroup = {
     tin: string;
+    name: string;
     fy: string;
+    paymentInclusive: number;
+    vatAmount: number;
+    vatKnown: boolean;
+    paymentExclusive: number;
+    ifmisFdns: Set<string>;
     efrisInvoices: ExternalTransactionRecord[];
-    ifmisFdnKeys: Set<string>;
-    ifmisFdnInclusive: number;
-    ifmisVat: number;
-    ifmisExclusive: number;
-    matchedFdnCount: number;
     unmatchedFdnCount: number;
     duplicateFdnRows: number;
     reasons: Set<string>;
   };
-  const groups = new Map<string, TinFyGroup>();
+  const groups = new Map<string, BuyerGroup>();
 
   for (const payment of payments) {
-    const tin = normalized(payment.taxpayerTin);
+    const buyerTin = buyerTinFromIfmis(payment);
+    if (!buyerTin) continue;
     const fy = payment.financialYear;
-    if (!tin) continue;
-    const groupKey = [tin, fy].join('|');
-    let group = groups.get(groupKey);
+    const key = [buyerTin, fy].join('|');
+    let group = groups.get(key);
     if (!group) {
       group = {
-        tin, fy, efrisInvoices: [], ifmisFdnKeys: new Set(),
-        ifmisFdnInclusive: 0, ifmisVat: 0, ifmisExclusive: 0,
-        matchedFdnCount: 0, unmatchedFdnCount: 0, duplicateFdnRows: 0,
+        tin: buyerTin,
+        name: String(payment.ifmisBuyerName || payment.counterpartyName || '').trim(),
+        fy,
+        paymentInclusive: 0,
+        vatAmount: 0,
+        vatKnown: true,
+        paymentExclusive: 0,
+        ifmisFdns: new Set(),
+        efrisInvoices: [],
+        unmatchedFdnCount: 0,
+        duplicateFdnRows: 0,
         reasons: new Set(),
       };
-      groups.set(groupKey, group);
+      groups.set(key, group);
+    } else if (!group.name) {
+      group.name = String(payment.ifmisBuyerName || payment.counterpartyName || '').trim();
     }
 
     const fdn = normalized(payment.ifmisFdn);
-    const fdnAmount = finiteAmount(payment.ifmisFdnAmount);
+    const amount = finiteAmount(payment.ifmisFdnAmount);
     if (!fdn) {
-      group.reasons.add('One or more IFMIS rows have no FDN; the FDN amount cannot be reconciled.');
+      group.vatKnown = false;
+      group.unmatchedFdnCount += 1;
+      group.reasons.add('An IFMIS payment has no FDN, so its VAT component cannot be verified.');
       continue;
     }
-    const fdnKey = [tin, fy, fdn].join('|');
-    if (group.ifmisFdnKeys.has(fdnKey)) {
+    if (group.ifmisFdns.has(fdn)) {
       group.duplicateFdnRows += 1;
       continue;
     }
-    group.ifmisFdnKeys.add(fdnKey);
-    if (fdnAmount === null) {
-      group.reasons.add('One or more IFMIS FDN amounts are unavailable.');
-      continue;
-    }
-
-    const invoiceMatches = invoiceGroups.get(fdnKey) ?? [];
-    if (invoiceMatches.length !== 1) {
+    group.ifmisFdns.add(fdn);
+    if (amount === null) {
+      group.vatKnown = false;
       group.unmatchedFdnCount += 1;
-      group.reasons.add(invoiceMatches.length === 0
-        ? 'An IFMIS FDN could not be matched to an issued EFRIS invoice for the same taxpayer TIN and financial year.'
-        : 'An IFMIS FDN matched multiple EFRIS invoices; manual review is required.');
+      group.reasons.add('An IFMIS FDN amount is unavailable.');
       continue;
     }
+    group.paymentInclusive = Number((group.paymentInclusive + amount).toFixed(2));
 
-    const invoice = invoiceMatches[0];
-    const vat = finiteAmount(invoice.taxAmount);
-    const net = finiteAmount(invoice.netAmount);
-    if (vat === null || net === null) {
+    const matches = invoiceByFdn.get([buyerTin, fy, fdn].join('|')) ?? [];
+    if (matches.length !== 1) {
+      group.vatKnown = false;
       group.unmatchedFdnCount += 1;
-      group.reasons.add('The matched EFRIS invoice has no complete VAT-exclusive amount and VAT amount.');
+      group.reasons.add(matches.length === 0
+        ? 'No EFRIS invoice with this buyer TIN and FDN was found; VAT-exclusive basis is unverified.'
+        : 'More than one EFRIS invoice matches this buyer TIN and FDN; manual review is required.');
       continue;
     }
-
-    const exclusive = Number((fdnAmount - vat).toFixed(2));
-    if (exclusive < 0) {
+    const vat = finiteAmount(matches[0].taxAmount);
+    if (vat === null || vat < 0 || vat > amount) {
+      group.vatKnown = false;
       group.unmatchedFdnCount += 1;
-      group.reasons.add('The EFRIS VAT amount exceeds the IFMIS FDN amount; verify source values.');
+      group.reasons.add('The matched EFRIS VAT amount is missing or inconsistent with the IFMIS FDN amount.');
       continue;
     }
-    group.ifmisFdnInclusive = Number((group.ifmisFdnInclusive + fdnAmount).toFixed(2));
-    group.ifmisVat = Number((group.ifmisVat + vat).toFixed(2));
-    group.ifmisExclusive = Number((group.ifmisExclusive + exclusive).toFixed(2));
-    group.matchedFdnCount += 1;
+    group.vatAmount = Number((group.vatAmount + vat).toFixed(2));
+    group.paymentExclusive = Number((group.paymentExclusive + amount - vat).toFixed(2));
   }
 
   for (const invoice of invoices) {
-    const tin = normalized(invoice.taxpayerTin);
-    if (!tin) continue;
-    const group = groups.get([tin, invoice.financialYear].join('|'));
+    const buyerTin = normalized(invoice.counterpartyTin);
+    if (!buyerTin) continue;
+    const group = groups.get([buyerTin, invoice.financialYear].join('|'));
     if (group) group.efrisInvoices.push(invoice);
   }
 
-  const rows: IfmisTinVariance[] = Array.from(groups.values()).map((group) => {
-    const efrisAmounts = group.efrisInvoices.map((invoice) => finiteAmount(invoice.netAmount));
-    const efrisComplete = efrisAmounts.every((amount) => amount !== null);
-    const efrisAmountExclusive = efrisComplete
-      ? Number((efrisAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0)).toFixed(2))
+  const rows: IfmisBuyerVariance[] = Array.from(groups.values()).map((group) => {
+    const invoiceAmounts = group.efrisInvoices.map((invoice) => finiteAmount(invoice.netAmount));
+    const efrisComplete = invoiceAmounts.every((amount) => amount !== null);
+    const efrisTotal = efrisComplete
+      ? Number(invoiceAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0).toFixed(2))
       : 0;
-    if (!efrisComplete) group.reasons.add('One or more EFRIS invoices have no VAT-exclusive net amount.');
-    const complete = group.reasons.size === 0 && group.matchedFdnCount > 0 && efrisComplete;
-    const varianceExclusive = complete
-      ? Number((group.ifmisExclusive - efrisAmountExclusive).toFixed(2))
-      : 0;
+    if (!efrisComplete) group.reasons.add('One or more issued EFRIS invoices have no VAT-exclusive net amount.');
+    if (group.efrisInvoices.length === 0) {
+      group.reasons.add('No issued EFRIS invoice was found for this buyer in the financial year.');
+    }
+    const complete = group.vatKnown && group.ifmisFdns.size > 0 && efrisComplete;
+    const variance = complete ? Number((group.paymentExclusive - efrisTotal).toFixed(2)) : null;
+    const positive = variance === null ? 0 : Math.max(0, variance);
+    const verificationStatus: IfmisBuyerVariance['verificationStatus'] = !complete
+      ? 'Requires VAT-basis verification'
+      : positive > 1
+      ? 'Requires debtor/timing verification'
+      : 'No positive variance';
     return {
       id: [group.tin, group.fy].join('-'),
-      taxpayerTin: group.tin,
+      buyerTin: group.tin,
+      buyerName: group.name,
       financialYear: group.fy,
-      ifmisFdnCount: group.matchedFdnCount,
+      ifmisPaymentTotalInclusive: Number(group.paymentInclusive.toFixed(2)),
+      ifmisVatAmount: group.vatKnown ? Number(group.vatAmount.toFixed(2)) : null,
+      ifmisPaymentTotalExclusive: group.vatKnown ? Number(group.paymentExclusive.toFixed(2)) : null,
+      efrisInvoiceTotalExclusive: efrisTotal,
+      varianceExclusive: variance,
+      positiveVarianceExclusive: positive,
+      ifmisFdnCount: group.ifmisFdns.size,
       efrisInvoiceCount: group.efrisInvoices.length,
+      unmatchedFdnCount: group.unmatchedFdnCount,
       duplicateFdnRows: group.duplicateFdnRows,
-      ifmisFdnAmountInclusive: group.ifmisFdnInclusive,
-      ifmisVatAmount: group.ifmisVat,
-      ifmisAmountExclusive: group.ifmisExclusive,
-      efrisAmountExclusive,
-      varianceExclusive,
-      positiveVarianceExclusive: complete ? Math.max(0, varianceExclusive) : 0,
       complete,
+      verificationStatus,
       reviewReasons: Array.from(group.reasons),
     };
   });
 
-  const allIfmisTins = new Set(payments.map((payment) => normalized(payment.taxpayerTin)).filter(Boolean));
-  const matchedFdnCount = rows.reduce((sum, row) => sum + row.ifmisFdnCount, 0);
-  const unmatchedFdnCount = rows.reduce((sum, row) => sum + (row.complete ? 0 : 1), 0);
-  const duplicateFdnRows = rows.reduce((sum, row) => sum + row.duplicateFdnRows, 0);
+  const completeRows = rows.filter((row) => row.complete);
   return {
     payments: payments.length,
-    taxpayerGroups: allIfmisTins.size,
-    matchedFdnCount,
-    unmatchedFdnCount,
-    duplicateFdnRows,
-    potentialUndeclaredCount: rows.filter((row) => row.complete && row.varianceExclusive > 1).length,
-    potentialUndeclaredAmountExclusive: Number(rows.reduce((sum, row) => sum + row.positiveVarianceExclusive, 0).toFixed(2)),
+    buyerGroups: rows.length,
+    completeBuyerGroups: completeRows.length,
+    incompleteBuyerGroups: rows.length - completeRows.length,
+    potentialUndeclaredCount: completeRows.filter((row) => row.positiveVarianceExclusive > 1).length,
+    potentialUndeclaredAmountExclusive: Number(completeRows.reduce((sum, row) => sum + row.positiveVarianceExclusive, 0).toFixed(2)),
     rows,
     truncated: records.some((record) =>
       (record.sourceType === 'ifmis' || record.sourceType === 'efris_sales') &&

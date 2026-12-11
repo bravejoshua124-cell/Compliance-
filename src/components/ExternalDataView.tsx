@@ -145,8 +145,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the supplier / taxpayer TIN column before importing IFMIS payments. The supplier TIN is the unique identifier for the IFMIS–EFRIS comparison.' });
       return;
     }
-    if (selectedSourceType === 'ifmis' && (!mapping.ifmisFdnCol || !mapping.ifmisFdnAmountCol)) {
-      setStatusMsg({ type: 'err', text: 'Map both the FDN and FDN Amount columns before importing. The VAT-exclusive IFMIS base is derived from the FDN amount and the VAT on its matched EFRIS invoice.' });
+    if (selectedSourceType === 'ifmis' && (!mapping.ifmisFdnCol || !mapping.ifmisFdnAmountCol || !mapping.ifmisBuyerTinCol)) {
+      setStatusMsg({ type: 'err', text: 'Map the FDN, FDN Amount and Buyer / Vote TIN columns before importing IFMIS payments. The buyer TIN is required for comparison with the buyer TIN on EFRIS invoices.' });
       return;
     }
     if (selectedSourceType === 'vat_return' && !activeSheet?.reportTaxpayerTin) {
@@ -442,14 +442,14 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     })}
                   </tr>
                   <tr className="border-b border-slate-100">
-                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments exceeding issued EFRIS invoices (VAT-exclusive)</th>
+                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS less EFRIS (VAT-exclusive)</th>
                     {comparisonYears.map((fy) => {
-                      const rows = ifmisReconciliation.rows.filter((row) => row.financialYear === fy);
                       const sourceRows = ifmisRecords.filter((record) => record.financialYear === fy);
-                      const completeRows = rows.filter((row) => row.complete);
-                      const amount = completeRows.reduce((sum, row) => sum + row.positiveVarianceExclusive, 0);
-                      const incompleteRows = rows.filter((row) => !row.complete);
-                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <><div className="font-semibold tabular-nums">{formatUgx(amount)}</div><div className="text-slate-500">{completeRows.filter((row) => row.varianceExclusive > 1).length} TIN variance(s)</div>{incompleteRows.length > 0 && <div className="text-amber-700">{incompleteRows.length} TIN group(s) incomplete</div>}</>}</td>;
+                      const yearRows = ifmisReconciliation.rows.filter((row) => row.financialYear === fy);
+                      const incomplete = yearRows.some((row) => !row.complete);
+                      const amount = yearRows.filter((row) => row.complete)
+                        .reduce((sum, row) => sum + row.positiveVarianceExclusive, 0);
+                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : incomplete ? <span className="font-semibold text-amber-800">Incomplete</span> : <span className="font-semibold tabular-nums">{formatUgx(amount)}</span>}</td>;
                     })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
@@ -483,7 +483,30 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
             <strong>VAT sales basis:</strong> zero-rated local and export sales, exempt local sales, standard-rated VAT-charged sales and standard-rated deemed sales. Capital goods disposals and imported services are excluded from operating sales. Missing evidence is not treated as zero. Multiple uploads for the same source and year are flagged rather than added together.
           </div>
-          <div className="px-4 pb-3 text-xs text-slate-500">This is the positive difference between VAT-exclusive IFMIS FDN values (FDN amount less the VAT on the exactly matched EFRIS invoice) and VAT-exclusive issued EFRIS invoices, grouped by supplier TIN and financial year. Repeated IFMIS rows for the same TIN/FDN/FY are counted once. No VAT rate is assumed. Incomplete FDN, TIN or invoice evidence is excluded from the variance and requires manual review. The result is an examination lead, not an assessment.</div>
+          <div className="px-4 pb-3 text-xs text-slate-500">The figure is the aggregate positive VAT-exclusive difference between IFMIS FDN payments and issued EFRIS invoices, compared by buyer TIN and financial year. It is an examination lead, not an assessment. Incomplete VAT-basis groups are excluded from the headline figure and disclosed in the analysis metadata below.</div>
+          <details className="border-t border-slate-100 px-4 py-3">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">Analysis metadata · buyer-level reconciliation and verification status</summary>
+            <div className="mt-3 space-y-3">
+              {ifmisReconciliation.rows.length === 0 ? <p className="text-xs text-slate-500">No buyer-level IFMIS records with a buyer TIN are available.</p> : ifmisReconciliation.rows.map((row) => (
+                <div key={row.id} className="rounded-md border border-slate-200 p-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div><div className="font-semibold text-slate-800">{row.buyerName || 'Buyer name not provided'}</div><div className="font-mono text-slate-500">{row.buyerTin} · FY {row.financialYear}</div></div>
+                    <span className={row.complete ? row.positiveVarianceExclusive > 1 ? 'font-semibold text-amber-800' : 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.verificationStatus}</span>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <div><div className="text-slate-500">IFMIS FDN payments (gross)</div><div className="font-semibold tabular-nums">{formatUgx(row.ifmisPaymentTotalInclusive)}</div></div>
+                    <div><div className="text-slate-500">IFMIS VAT-exclusive</div><div className="font-semibold tabular-nums">{row.ifmisPaymentTotalExclusive === null ? 'Not established' : formatUgx(row.ifmisPaymentTotalExclusive)}</div></div>
+                    <div><div className="text-slate-500">EFRIS invoices (VAT-exclusive)</div><div className="font-semibold tabular-nums">{formatUgx(row.efrisInvoiceTotalExclusive)}</div></div>
+                    <div><div className="text-slate-500">Variance</div><div className="font-semibold tabular-nums">{row.varianceExclusive === null ? 'Not established' : formatSignedUgx(row.varianceExclusive)}</div></div>
+                  </div>
+                  <div className="mt-2 text-slate-500">{row.ifmisFdnCount} unique FDN(s) · {row.efrisInvoiceCount} EFRIS invoice(s) · {row.unmatchedFdnCount} unmatched FDN(s) · {row.duplicateFdnRows} duplicate IFMIS row(s)</div>
+                  {row.reviewReasons.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4 text-amber-800">{row.reviewReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+                  {row.verificationStatus === 'Requires debtor/timing verification' && <p className="mt-2 text-slate-600">Verify against opening debtors and payment allocations, including advances, retentions, part-payments and invoice/payment timing differences before concluding that sales were undeclared.</p>}
+                </div>
+              ))}
+              {ifmisReconciliation.truncated && <p className="text-xs font-medium text-amber-800">Source transaction rows were truncated during import; metadata and totals may be incomplete.</p>}
+            </div>
+          </details>
         </section>
        )}
 
