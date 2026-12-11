@@ -12,6 +12,9 @@ export interface TaxRiskRegisterEntry {
   financialYear: string;
   category: string;
   severity: RiskFlag['severity'];
+  priorityRank: number;
+  priorityBasis: string;
+  evidenceBasis: 'Independent third-party data attached' | 'Income Tax Return evidence only' | 'No source reference identified';
   title: string;
   declaredValue: number | null;
   evidenceValue: number | null;
@@ -55,7 +58,7 @@ export function buildTaxRiskRegister(
   externalRecords: ExternalSummaryRecord[] = [],
   reviews: Record<string, RiskReviewState> = {},
 ): TaxRiskRegisterEntry[] {
-  return risks.map((risk) => {
+  const entries = risks.map((risk): TaxRiskRegisterEntry => {
     const matchingReturns = returns.filter((ret) => periodMatches(ret.metadata.financialYear, risk));
     const matchingExternal = externalRecords.filter((record) =>
       risk.yearsCompared.includes(record.financialYear)
@@ -78,6 +81,13 @@ export function buildTaxRiskRegister(
       financialYear: risk.yearsCompared,
       category: risk.category,
       severity: risk.severity,
+      priorityRank: 0,
+      priorityBasis: '',
+      evidenceBasis: matchingExternal.length > 0
+        ? 'Independent third-party data attached'
+        : matchingReturns.length > 0
+        ? 'Income Tax Return evidence only'
+        : 'No source reference identified',
       title: risk.title,
       declaredValue: risk.amountMovement,
       evidenceValue: null,
@@ -91,4 +101,28 @@ export function buildTaxRiskRegister(
       officerAction: review?.actionTaken || '',
     };
   });
+
+  // Transparent triage order: severity first, then independent source availability,
+  // then amount in issue. Amounts are not tax exposure.
+  const severityOrder: Record<RiskFlag['severity'], number> = { High: 0, Medium: 1, Low: 2, Info: 3 };
+  entries.sort((a, b) =>
+    severityOrder[a.severity] - severityOrder[b.severity]
+    || Number(b.evidenceBasis === 'Independent third-party data attached') - Number(a.evidenceBasis === 'Independent third-party data attached')
+    || Math.abs(b.variance ?? 0) - Math.abs(a.variance ?? 0)
+    || a.id.localeCompare(b.id)
+  );
+
+  return entries.map((entry, index) => ({
+    ...entry,
+    priorityRank: index + 1,
+    priorityBasis: [
+      `${entry.severity} severity`,
+      entry.evidenceBasis === 'Independent third-party data attached'
+        ? 'third-party data attached'
+        : entry.evidenceBasis === 'Income Tax Return evidence only'
+        ? 'return-derived evidence only'
+        : 'no source reference identified',
+      entry.variance === null ? 'amount not quantified' : 'ranked by absolute amount in issue (not tax exposure)',
+    ].join(' · '),
+  }));
 }
