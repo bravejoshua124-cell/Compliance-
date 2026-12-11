@@ -75,3 +75,34 @@ test('capital allowance guidance follows the return period statutory regime', ()
   assert.match(getCapitalAllowanceRegimeGuidance('01/07/2024'), /three-pool regime \(40%, 30% and 20%\)/);
   assert.match(getCapitalAllowanceRegimeGuidance('unknown'), /period start is unavailable/);
 });
+
+
+test('risk register prioritises severity, then independent evidence, then amount in issue', () => {
+  const risks = [
+    { ...risk, id: 'low-large', severity: 'Low', yearsCompared: '2024/25', amountMovement: 90000000 },
+    { ...risk, id: 'medium-return', severity: 'Medium', yearsCompared: '2024/25', amountMovement: 10000000 },
+    { ...risk, id: 'medium-external-small', severity: 'Medium', yearsCompared: '2023/24', amountMovement: 5000000 },
+    { ...risk, id: 'medium-external-large', severity: 'Medium', yearsCompared: '2023/24', amountMovement: 20000000 },
+    { ...risk, id: 'high-return', severity: 'High', yearsCompared: '2024/25', amountMovement: 1000 },
+  ];
+  const returns = [
+    { id: 'r24', fileName: 'return-2024.html', metadata: { financialYear: '2024/25' }, orderedFields: [] },
+    { id: 'r23', fileName: 'return-2023.html', metadata: { financialYear: '2023/24' }, orderedFields: [] },
+  ];
+  const external = [{
+    id: 'e23', sourceType: 'wht_sales', financialYear: '2023/24',
+    fileName: 'wht-2023.csv', recordCount: 2,
+  }];
+  const register = buildTaxRiskRegister(risks, returns, external);
+  assert.deepEqual(register.map((entry) => entry.id), [
+    'high-return',
+    'medium-external-large',
+    'medium-external-small',
+    'medium-return',
+    'low-large',
+  ]);
+  assert.deepEqual(register.map((entry) => entry.priorityRank), [1, 2, 3, 4, 5]);
+  assert.equal(register[1].evidenceBasis, 'Independent third-party data attached');
+  assert.equal(register[3].evidenceBasis, 'Income Tax Return evidence only');
+  assert.match(register[1].priorityBasis, /not tax exposure/);
+});
