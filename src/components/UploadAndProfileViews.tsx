@@ -214,7 +214,7 @@ export const UploadReturnsView: React.FC<UploadReturnsViewProps> = ({
         externalRecords={externalRecords}
         onAddExternalRecords={onAddExternalRecords}
         onDeleteExternalRecord={onDeleteExternalRecord}
-      />}
+      />
     </div>
   );
 };
