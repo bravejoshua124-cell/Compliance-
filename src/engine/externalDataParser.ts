@@ -728,10 +728,10 @@ export function buildExternalRecordsFromSheet(params: {
     }
   >();
 
-  const workspaceTins = new Set([
-    ...workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin)),
-    normalizeTinForMatch(activeTaxpayerTin),
-  ].filter(Boolean));
+  const activeTin = normalizeTinForMatch(activeTaxpayerTin);
+  const workspaceTins = new Set(
+    (activeTin ? [activeTin] : workspaceReturns.map((ret) => normalizeTinForMatch(ret.metadata.tin))).filter(Boolean)
+  );
 
   for (const [rowIndex, row] of sheet.rows.entries()) {
     // Third-party schedules can contain many taxpayers. Only import rows whose
