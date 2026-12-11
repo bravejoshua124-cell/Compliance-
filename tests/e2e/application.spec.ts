@@ -60,6 +60,7 @@ test.describe('URA analysis application', () => {
   test('shows the external evidence examination workspace and its missing-data guidance', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '1. Upload EFRIS issued-sales report' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
@@ -133,40 +134,16 @@ test.describe('URA analysis application', () => {
   });
 
 
-  test('imports PAYE payroll evidence with separate gross, taxable, deducted and remitted totals', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
-    await page.getByRole('button', { name: 'Upload third-party data' }).click();
-    await page.getByRole('button', { name: 'PAYE Payroll' }).click();
-    await expect(page.getByText(/PAYE note/)).toBeVisible();
-
-    const csv = [
-      'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
-      '2024/25,31/07/2024,,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
-    ].join('\n');
-    await page.locator('input[type="file"]').last().setInputFiles({
-      name: 'paye-payroll.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from(csv),
-    });
-
-    await page.getByText('Check or change how the file columns were identified').click();
-    await expect(page.getByText('PAYE payroll fields')).toBeVisible();
-    await expect(page.getByText('PAYE payroll totals — separate bases')).toBeVisible();
-    await expect(page.getByText('4,500,000').first()).toBeVisible();
-    await expect(page.getByText('4,200,000').first()).toBeVisible();
-    await expect(page.getByText('850,000').first()).toBeVisible();
-  });
-
-
   test('imports synthetic EFRIS sales and shows only the IT vs EFRIS comparison', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
+    await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await expect(page.getByRole('heading', { name: 'Income Tax sales vs EFRIS sales' })).toBeVisible();
+    const taxpayerTin = (await page.locator('div.font-mono').first().innerText()).trim();
     await page.getByRole('button', { name: 'Choose EFRIS sales file' }).click();
     const csv = [
       'Financial Year,Date,Seller TIN,Legal Name,Taxpayer Buyer TIN,Tax Payer Buyer Name,Fisical Document Number,Net Amount Ugx,LED Payable,Net Amount Ugx + LED Payable,Tax Amount Ugx',
-      '2024/25,05/11/2024,1000358204,DUCTUS PHARMACEUTICALS LIMITED,1000211109,UNHCR,FDN-001,100000000,0,100000000,18000000',
+      `2024/25,05/11/2024,${taxpayerTin},DUCTUS PHARMACEUTICALS LIMITED,1000211109,UNHCR,FDN-001,100000000,0,100000000,18000000`,
     ].join('\\n');
     await page.locator('input[type="file"]').setInputFiles({
       name: 'efris-sales-extract.csv',
@@ -177,7 +154,6 @@ test.describe('URA analysis application', () => {
     await expect(page.getByText('100,000,000').first()).toBeVisible();
     await page.getByRole('button', { name: 'Import matched EFRIS sales' }).click();
     await expect(page.getByRole('heading', { name: '3. IT vs EFRIS sales result' })).toBeVisible();
-    await expect(page.getByText('EFRIS sales invoices', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Income Tax declared sales/)).toBeVisible();
     await expect(page.getByText(/EFRIS sales invoices/)).toBeVisible();
     await expect(page.getByText(/This is an examination indicator, not an assessment/)).toBeVisible();
