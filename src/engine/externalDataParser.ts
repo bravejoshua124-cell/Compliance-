@@ -377,7 +377,7 @@ function suggestMappingForHeaders(
     : sourceType === 'efris_sales'
     ? findBestHeaderCol(headers, [/tax\s*payer\s*buyer\s*name/i, /buyer|customer|client/i])
     : sourceType === 'efris_purchases'
-    ? findBestHeaderCol(headers, [/legal\s*name/i, /seller|supplier|vendor/i])
+    ? findBestHeaderCol(headers, [/^legal\s*name$/i, /^(?:seller|supplier|vendor)\s*name$/i, /seller|supplier|vendor/i])
     : findBestHeaderCol(headers, [/ministry|mda|agency|entity/i, /counterparty|party\s*name/i, /description|particulars/i]);
   const refCol = findBestHeaderCol(headers, [
     /fdn|fiscal document|invoice\s*no|voucher|receipt|reference|ref\s*no|employee\s*(number|id)/i,
