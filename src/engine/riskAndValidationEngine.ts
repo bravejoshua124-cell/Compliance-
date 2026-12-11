@@ -2112,6 +2112,20 @@ export function buildPivotedReconciliationRows(
   });
 }
 
+/** Describes the statutory pool regime from the declared return-period start; unknown dates never receive an assumed rate set. */
+export function getCapitalAllowanceRegimeGuidance(periodFrom: string): string {
+  const match = periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const timestamp = match
+    ? Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]))
+    : null;
+  if (timestamp === null) {
+    return 'Verify the applicable statutory depreciation regime for the return period, class mapping, asset additions/disposals and supporting invoices; period start is unavailable.';
+  }
+  return timestamp < Date.UTC(2021, 6, 1)
+    ? 'Verify the pre-1 July 2021 four-pool regime (40%, 35%, 30% and 20%), asset class mapping, additions/disposals and supporting invoices.'
+    : 'Verify the post-1 July 2021 three-pool regime (40%, 30% and 20%), legacy fourth-column treatment, asset class mapping and supporting invoices.';
+}
+
 /** Returns an expense-to-sales percentage only where both source amounts are available and sales are positive. */
 export function calculateExpenseToSalesRatio(expenses: number | null, sales: number | null): number | null {
   if (expenses === null || sales === null || !Number.isFinite(expenses) || !Number.isFinite(sales) || sales <= 0) {
@@ -2137,15 +2151,7 @@ export function runRiskAnalysis(
   for (const ret of sortedReturns) {
     const ind = computeYearIndicators(ret);
     const fy = ret.metadata.financialYear;
-    const periodStartMatch = ret.metadata.periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    const periodStartTimestamp = periodStartMatch
-      ? Date.UTC(Number(periodStartMatch[3]), Number(periodStartMatch[2]) - 1, Number(periodStartMatch[1]))
-      : null;
-    const capitalAllowanceRegimeNote = periodStartTimestamp === null
-      ? 'Verify the applicable statutory depreciation regime for the return period, class mapping, asset additions/disposals and supporting invoices; period start is unavailable.'
-      : periodStartTimestamp < Date.UTC(2021, 6, 1)
-      ? 'Verify the pre-1 July 2021 four-pool regime (40%, 35%, 30% and 20%), asset class mapping, additions/disposals and supporting invoices.'
-      : 'Verify the post-1 July 2021 three-pool regime (40%, 30% and 20%), legacy fourth-column treatment, asset class mapping and supporting invoices.';
+    const capitalAllowanceRegimeNote = getCapitalAllowanceRegimeGuidance(ret.metadata.periodFrom);
 
     // 0. Short Accounting Period detection (< 330 days) — flag explicitly without annualizing
     const periodDays = getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo);
