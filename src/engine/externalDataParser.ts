@@ -1161,12 +1161,6 @@ export function buildExternalRecordsFromSheet(params: {
         entryMode: 'file_upload',
         salesAmount: null,
         purchasesAmount: Number(g.purchasesSum.toFixed(2)),
-        purchaseBreakdown: sourceType === 'efris_purchases' || g.hasPurchaseAdjustments ? {
-          invoicePurchases: Number(g.purchaseInvoiceSum.toFixed(2)),
-          discounts: Number(g.purchaseDiscountSum.toFixed(2)),
-          creditNotes: Number(g.purchaseCreditNoteSum.toFixed(2)),
-          creditMemoIncome: Number(g.purchaseCreditMemoIncomeSum.toFixed(2)),
-        } : undefined,
         taxAmount: g.hasTax ? Number(g.taxSum.toFixed(2)) : null,
         recordCount: g.count,
         periodCoverage,
