@@ -589,6 +589,43 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </select>
                     </div>
 
+                    {selectedSourceType === 'vat_return' && (
+                      <div className="sm:col-span-2 lg:col-span-4 border-t border-slate-200 pt-3">
+                        <div className="mb-2 font-semibold text-slate-800">Separate VAT return bases</div>
+                        <p className="mb-3 text-[11px] text-slate-500">
+                          Map only columns that are explicitly identified in the source report. Each category is retained separately; the application will not add unlike tax bases together.
+                        </p>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {([
+                            ['vatStandardRatedSalesCol', 'Standard-rated sales'],
+                            ['vatZeroRatedSalesCol', 'Zero-rated sales'],
+                            ['vatExemptSalesCol', 'Exempt sales'],
+                            ['vatCapitalGoodsSalesCol', 'Capital goods sold'],
+                            ['vatOutputTaxCol', 'Output VAT / VAT charged'],
+                            ['vatDeemedSalesCol', 'Deemed sales / supplies'],
+                            ['vatLocalPurchasesCol', 'Local purchases'],
+                            ['vatImportPurchasesCol', 'Imported purchases'],
+                            ['vatInputTaxCol', 'Input VAT'],
+                            ['vatImportedServicesCol', 'Imported services'],
+                          ] as const).map(([key, label]) => (
+                            <div key={key}>
+                              <label className="block font-medium text-slate-700">{label} column</label>
+                              <select
+                                value={mapping[key] || ''}
+                                onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })}
+                                className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                              >
+                                <option value="">-- Not mapped --</option>
+                                {activeSheet.headers.map((header) => (
+                                  <option key={header} value={header}>{header}</option>
+                                ))}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {([
                       ['taxpayerTinCol', 'Taxpayer TIN Column'],
                       ['taxpayerNameCol', 'Taxpayer / Supplier Name Column'],
@@ -684,6 +721,51 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                       </table>
                     )}
                   </div>
+
+                  {selectedSourceType === 'vat_return' && (
+                    <div className="border border-slate-200 bg-white">
+                      <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">
+                        VAT category totals — kept separate
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
+                              <th className="px-3 py-1.5">FY</th>
+                              <th className="px-3 py-1.5 text-right">Standard-rated</th>
+                              <th className="px-3 py-1.5 text-right">Zero-rated</th>
+                              <th className="px-3 py-1.5 text-right">Exempt</th>
+                              <th className="px-3 py-1.5 text-right">Capital goods sold</th>
+                              <th className="px-3 py-1.5 text-right">Output VAT</th>
+                              <th className="px-3 py-1.5 text-right">Local purchases</th>
+                              <th className="px-3 py-1.5 text-right">Imports</th>
+                              <th className="px-3 py-1.5 text-right">Input VAT</th>
+                              <th className="px-3 py-1.5 text-right">Imported services</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {previewAggregated.map((rec) => (
+                              <tr key={rec.id}>
+                                <td className="px-3 py-1.5 font-mono">{rec.financialYear}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.standardRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.standardRatedSales)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.zeroRatedSales == null ? '—' : formatUgx(rec.vatBreakdown.zeroRatedSales)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.exemptSales == null ? '—' : formatUgx(rec.vatBreakdown.exemptSales)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.capitalGoodsSales == null ? '—' : formatUgx(rec.vatBreakdown.capitalGoodsSales)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.outputVat == null ? '—' : formatUgx(rec.vatBreakdown.outputVat)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.localPurchases == null ? '—' : formatUgx(rec.vatBreakdown.localPurchases)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importPurchases == null ? '—' : formatUgx(rec.vatBreakdown.importPurchases)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.inputVat == null ? '—' : formatUgx(rec.vatBreakdown.inputVat)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono-num">{rec.vatBreakdown?.importedServices == null ? '—' : formatUgx(rec.vatBreakdown.importedServices)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="px-3 py-2 text-[11px] text-slate-500">
+                        These figures are stored as separate VAT bases. No combined turnover or input-tax conclusion is generated until the source report's column structure and tax treatment are verified.
+                      </p>
+                    </div>
+                  )}
 
                   <div className="flex justify-end">
                     <button
