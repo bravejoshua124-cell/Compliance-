@@ -445,10 +445,11 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS less EFRIS (VAT-exclusive)</th>
                     {comparisonYears.map((fy) => {
                       const sourceRows = ifmisRecords.filter((record) => record.financialYear === fy);
-                      const amount = ifmisReconciliation.rows
-                        .filter((row) => row.financialYear === fy && row.complete)
+                      const yearRows = ifmisReconciliation.rows.filter((row) => row.financialYear === fy);
+                      const incomplete = yearRows.some((row) => !row.complete);
+                      const amount = yearRows.filter((row) => row.complete)
                         .reduce((sum, row) => sum + row.positiveVarianceExclusive, 0);
-                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <span className="font-semibold tabular-nums">{formatUgx(amount)}</span>}</td>;
+                      return <td key={fy} className="px-3 py-3 text-right">{sourceRows.length === 0 ? <span className="text-slate-400">Not uploaded</span> : incomplete ? <span className="font-semibold text-amber-800">Incomplete</span> : <span className="font-semibold tabular-nums">{formatUgx(amount)}</span>}</td>;
                     })}
                   </tr>
                   <tr className="border-b border-slate-100 bg-slate-50/70">
