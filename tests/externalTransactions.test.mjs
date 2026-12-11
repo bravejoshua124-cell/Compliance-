@@ -306,3 +306,84 @@ test('Income Tax WHT credit comparison uses taxpayer-matched third-party tax ded
   assert.equal(check.status, 'REVIEW');
   assert.match(check.finding, /certificates, missing agents and reporting periods/);
 });
+
+
+test('PAYE payroll import preserves employer and employee identifiers and separate payroll totals', async () => {
+  const csv = [
+    'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
+    '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+    '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000002,Sample Employee 2,EMP-002,3200000,3000000,540000,500000',
+  ].join('\n');
+  const file = new File([csv], 'paye-payroll.csv', { type: 'text/csv' });
+  const inspected = await inspectExternalFile(file, []);
+  assert.equal(inspected.suggestedSourceType, 'paye');
+  const mapping = inspected.sheets[0].suggestedMapping;
+  assert.equal(mapping.taxpayerTinCol, 'Employer TIN');
+  assert.equal(mapping.counterpartyTinCol, 'Employee TIN');
+  assert.equal(mapping.counterpartyCol, 'Employee Name');
+  assert.equal(mapping.payeGrossPayCol, 'Gross Emoluments (UGX)');
+  assert.equal(mapping.payeTaxablePayCol, 'Taxable Pay (UGX)');
+  assert.equal(mapping.taxCol, 'PAYE Tax Deducted (UGX)');
+  assert.equal(mapping.taxRemittedCol, 'PAYE Tax Remitted (UGX)');
+  assert.equal(mapping.refCol, 'Employee Number');
+  const records = buildExternalRecordsFromSheet({
+    fileName: file.name,
+    sourceType: 'paye',
+    sheet: inspected.sheets[0],
+    mapping,
+    workspaceReturns: [{ metadata: { financialYear: '2024/25', tin: '1000358204', periodFrom: '', periodTo: '' } }],
+  });
+  assert.equal(records.length, 1);
+  const record = records[0];
+  assert.equal(record.salesAmount, null);
+  assert.equal(record.purchasesAmount, null);
+  assert.equal(record.taxAmount, 1390000);
+  assert.equal(record.payeSummary?.grossEmoluments, 7700000);
+  assert.equal(record.payeSummary?.taxablePay, 7200000);
+  assert.equal(record.payeSummary?.taxDeducted, 1390000);
+  assert.equal(record.payeSummary?.taxRemitted, 1350000);
+  assert.equal(record.payeSummary?.employeeCount, 2);
+  assert.equal(record.transactionRows?.length, 2);
+  assert.equal(record.transactionRows?.[0].taxpayerTin, '1000358204');
+  assert.equal(record.transactionRows?.[0].counterpartyTin, 'CM900000000001');
+  assert.equal(record.transactionRows?.[0].grossAmount, 4500000);
+});
+
+test('PAYE comparisons flag staff-cost and remittance differences for officer review only', async () => {
+  const { buildExternalVarianceAnalysis } = await import('../src/engine/riskAndValidationEngine.ts');
+  const parsedReturn = {
+    id: 'return-paye',
+    metadata: { financialYear: '2024/25' },
+    fields: { prftLossTotalCompenstn: { value: 8000000, manualOverride: undefined } },
+    sectionAvailability: { profitAndLoss: true },
+  };
+  const external = {
+    id: 'paye-payroll',
+    sourceType: 'paye',
+    financialYear: '2024/25',
+    fileName: 'paye-payroll.csv',
+    uploadedAt: '',
+    entryMode: 'file_upload',
+    salesAmount: null,
+    purchasesAmount: null,
+    taxAmount: 1390000,
+    recordCount: 2,
+    periodCoverage: 'FY 2024/25',
+    payeSummary: {
+      grossEmoluments: 7700000,
+      taxablePay: 7200000,
+      taxDeducted: 1390000,
+      taxRemitted: 1350000,
+      employeeCount: 2,
+    },
+  };
+  const result = buildExternalVarianceAnalysis([parsedReturn], [external])[0];
+  const staffCheck = result.expenseRows.find((row) => row.id === 'ext_paye');
+  const remittanceCheck = result.expenseRows.find((row) => row.id === 'ext_paye_remittance');
+  assert.equal(staffCheck?.varianceAmount, 300000);
+  assert.equal(staffCheck?.status, 'REVIEW');
+  assert.equal(remittanceCheck?.varianceAmount, 40000);
+  assert.equal(remittanceCheck?.status, 'REVIEW');
+  assert.match(staffCheck?.finding || '', /benefits, non-payroll costs/);
+  assert.match(remittanceCheck?.finding || '', /payment references, periods and receipts/);
+});
