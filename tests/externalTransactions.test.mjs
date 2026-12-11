@@ -408,7 +408,7 @@ test('EFRIS sales import selects Net Amount plus LED Payable and filters strictl
     sourceType: 'efris_sales',
     sheet: inspected.sheets[0],
     mapping,
-    workspaceReturns: [],
+    workspaceReturns: [{ metadata: { tin: '1000999999', financialYear: '2024/25', periodFrom: '', periodTo: '' } }],
     activeTaxpayerTin: '1000358204',
   });
   assert.equal(records.length, 1);
