@@ -820,6 +820,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactionsTruncated: boolean;
       vatBreakdown: import('../types/ura').VatReturnBreakdown;
       vatSalesComplete: boolean;
+      vatPeriods: Map<string, import('../types/ura').VatReturnPeriodDetail>;
       payeSummary: import('../types/ura').PayeSummaryBreakdown;
     }
   >();
@@ -930,6 +931,7 @@ export function buildExternalRecordsFromSheet(params: {
           localPurchases: null, importPurchases: null, inputVat: null, importedServices: null,
         },
         vatSalesComplete: true,
+        vatPeriods: new Map(),
         payeSummary: { grossEmoluments: null, taxablePay: null, taxDeducted: null, taxRemitted: null, employeeCount: 0 },
       };
       grouped.set(fy, grp);
@@ -972,6 +974,47 @@ export function buildExternalRecordsFromSheet(params: {
         ''
     ).trim();
     if (pLabel) grp.periods.add(pLabel);
+
+    if (sourceType === 'vat_return' && pLabel) {
+      const parsedPeriodDate = parseFlexibleDateToDmy(pLabel);
+      const periodMatch = parsedPeriodDate?.match(/^\\d{2}\\/(\\d{2})\\/(\\d{4})$/);
+      const periodKey = periodMatch ? `${periodMatch[2]}-${periodMatch[1]}` : null;
+      const key = periodKey || pLabel.toLowerCase();
+      let periodDetail = grp.vatPeriods.get(key);
+      if (!periodDetail) {
+        periodDetail = {
+          periodLabel: pLabel,
+          periodKey,
+          salesAmount: 0,
+          salesComplete: true,
+          standardRatedSales: null,
+          zeroRatedSales: null,
+          exemptSales: null,
+          deemedSales: null,
+          outputVat: null,
+          sourceFile: fileName,
+          sourceRows: [],
+        };
+        grp.vatPeriods.set(key, periodDetail);
+      }
+      if (vatComparableSales === null) {
+        periodDetail.salesComplete = false;
+        periodDetail.salesAmount = null;
+      } else if (periodDetail.salesComplete) {
+        periodDetail.salesAmount = Number(((periodDetail.salesAmount ?? 0) + vatComparableSales).toFixed(2));
+      }
+      const addPeriodValue = (field: 'standardRatedSales' | 'zeroRatedSales' | 'exemptSales' | 'deemedSales' | 'outputVat', value: number | null) => {
+        if (value !== null) {
+          periodDetail![field] = Number(((periodDetail![field] ?? 0) + value).toFixed(2));
+        }
+      };
+      addPeriodValue('standardRatedSales', vatColumns.standardRatedSales);
+      addPeriodValue('zeroRatedSales', vatColumns.zeroRatedSales);
+      addPeriodValue('exemptSales', vatColumns.exemptSales);
+      addPeriodValue('deemedSales', vatColumns.deemedSales);
+      addPeriodValue('outputVat', vatColumns.outputVat);
+      periodDetail.sourceRows.push(rowIndex + 2);
+    }
 
     if (grp.samples.length < 40) {
       grp.samples.push({
@@ -1185,6 +1228,7 @@ export function buildExternalRecordsFromSheet(params: {
       transactionRows: g.transactions,
       transactionRowsTruncated: g.transactionsTruncated,
       vatBreakdown: sourceType === 'vat_return' ? g.vatBreakdown : undefined,
+      vatPeriods: sourceType === 'vat_return' ? Array.from(g.vatPeriods.values()) : undefined,
       payeSummary: sourceType === 'paye' ? g.payeSummary : undefined,
     });
   }
