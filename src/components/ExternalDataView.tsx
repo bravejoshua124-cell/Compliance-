@@ -270,7 +270,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : 'efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
-                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : 'Download EFRIS sales template'}
+                {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : selectedSourceType === 'ifmis' ? 'Download IFMIS FDN reconciliation template' : 'Download EFRIS sales template'}
               </button>
             </div>
           ) : (
