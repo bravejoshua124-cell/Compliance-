@@ -103,7 +103,7 @@ test.describe('URA analysis application', () => {
       window.print = () => { (window as any).__printCalled = true; };
     });
     await page.goto('/');
-    await page.getByRole('button', { name: /Load Sample Returns \\(Ductus Pharmaceuticals\\)/ }).click();
+    await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Examination Working Paper' }).click();
     await expect(page.getByRole('heading', { name: 'Return Examination Working Paper' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '1. Examination overview' })).toBeVisible();
