@@ -93,7 +93,9 @@ test.describe('URA analysis application', () => {
     await expect(page.locator('aside')).toHaveClass(/-translate-x-full/);
 
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    await page.getByRole('button', { name: 'Upload Returns' }).first().click();
+    const mobileNavigation = page.getByRole('navigation', { name: 'Main navigation' });
+    await mobileNavigation.getByRole('button', { name: 'Data & Evidence' }).click();
+    await mobileNavigation.getByRole('button', { name: 'Upload Returns', exact: true }).click();
     await expect(page.locator('aside')).toHaveClass(/-translate-x-full/);
     await expect(
       page.getByRole('heading', { name: 'Upload URA Income Tax Return HTML Files' })
