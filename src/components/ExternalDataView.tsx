@@ -179,9 +179,9 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">{mode === 'upload' ? 'Evidence management' : 'Sales verification · Analysis 01'}</div>
-            <h2 className="mt-1 text-lg font-semibold text-slate-900">{mode === 'upload' ? 'Upload external evidence' : 'Income Tax sales vs EFRIS sales'}</h2>
+            <h2 className="mt-1 text-lg font-semibold text-slate-900">{mode === 'upload' ? 'Upload external evidence' : 'IT, VAT and EFRIS sales reconciliation'}</h2>
             <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-              {mode === 'upload' ? 'Upload and manage VAT and EFRIS supporting evidence here. The analysis page contains the reconciliation results only.' : 'Compare turnover declared in the Income Tax return with sales invoices fiscalised by this taxpayer in EFRIS. The analysis page presents the reconciliation results only.'}
+              {mode === 'upload' ? 'Upload and manage VAT and EFRIS supporting evidence here. The analysis page contains the reconciliation results only.' : 'Compare Income Tax turnover, VAT-declared sales and EFRIS-fiscalised sales for each financial year. The analysis page presents the reconciliation results only.'}
             </p>
           </div>
           <div className="rounded-md bg-slate-50 px-3 py-2 text-right">
