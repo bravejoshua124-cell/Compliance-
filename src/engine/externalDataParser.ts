@@ -841,10 +841,10 @@ export function buildExternalRecordsFromSheet(params: {
     const sourceTaxpayerTin = mapping.taxpayerTinCol
       ? normalizeTinForMatch(row[mapping.taxpayerTinCol])
       : '';
-    if (sourceType === 'efris_sales' && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
+    if ((sourceType === 'efris_sales' || sourceType === 'ifmis') && workspaceTins.size > 0 && (!sourceTaxpayerTin || !workspaceTins.has(sourceTaxpayerTin))) {
       continue;
     }
-    if (sourceType !== 'efris_sales' && workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
+    if (sourceType !== 'efris_sales' && sourceType !== 'ifmis' && workspaceTins.size > 0 && sourceTaxpayerTin && !workspaceTins.has(sourceTaxpayerTin)) {
       continue;
     }
 
@@ -1265,9 +1265,9 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
     ifmis: {
       name: 'URA_IFMIS_Government_Payments_Template.csv',
       csv: [
-        'Financial Year,Payment Date,Voucher No,Ministry / MDA,Gross Payment Amount (UGX),WHT Withheld (UGX)',
-        '2024/25,22/08/2024,IFMIS-44102,National Medical Stores,250000000,15000000',
-        '2024/25,14/11/2024,IFMIS-51908,Mulago National Referral Hospital,110000000,6600000',
+        'Financial Year,Payment Date,Supplier TIN,Supplier Name,FDN,FDN Amount (VAT inclusive UGX),Invoice Amount Paid (UGX),Buyer / Vote TIN,Buyer / Vote Name',
+        '2024/25,22/08/2024,1000358204,Example Supplier Ltd,FDN-IFMIS-001,250000000,250000000,1000000001,National Medical Stores',
+        '2024/25,14/11/2024,1000358204,Example Supplier Ltd,FDN-IFMIS-002,110000000,110000000,1000000002,Mulago National Referral Hospital',
       ].join('\n'),
     },
     wht_sales: {
