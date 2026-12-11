@@ -1822,6 +1822,7 @@ export function runReconciliationChecks(
         ext_vat_purch: 'P&L Purchases = VAT Return Purchases',
         ext_efris_purch: 'P&L Purchases = EFRIS Purchases',
         ext_wht_purch: 'P&L Outgoings >= WHT Purchases',
+        ext_wht_credit: 'Income Tax Return WHT schedule total = taxpayer-matched third-party WHT deducted',
       };
       const checkNameByKey: Record<string, string> = {
         ext_vat: 'Sales vs VAT Declarations',
@@ -1831,6 +1832,7 @@ export function runReconciliationChecks(
         ext_vat_purch: 'Purchases vs VAT Declarations',
         ext_efris_purch: 'Purchases vs EFRIS Purchases',
         ext_wht_purch: 'Claimed Purchases/Expenses vs WHT Purchases',
+        ext_wht_credit: 'WHT Credits vs Third-Party Deductions',
       };
       for (const item of [...extYear.salesRows, ...extYear.expenseRows]) {
         if (item.externalAmount === null) continue;
