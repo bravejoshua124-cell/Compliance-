@@ -365,7 +365,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       {mode === 'analysis' && (
         <section className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">IT, VAT and EFRIS sales reconciliation</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Annual sales comparison</h3>
             <p className="mt-1 text-xs text-slate-600">Financial years are shown as columns. Differences are examination indicators and require verification before any assessment action.</p>
           </div>
           {comparisonYears.length === 0 ? (
