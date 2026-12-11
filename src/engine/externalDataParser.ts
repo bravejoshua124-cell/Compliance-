@@ -244,17 +244,18 @@ function detectSourceTypeFromMeta(fileName: string, sheetName: string, headers: 
   if (/paye|pay\s*as\s*you\s*earn|payroll/i.test(combined) && /employee|gross\s*pay|emoluments|taxable\s*pay/i.test(combined)) {
     return 'paye';
   }
+  // EFRIS extracts often contain VAT Amount / Vat Charged columns. Detect the
+  // fiscal document identifiers before the generic VAT schedule heuristic.
+  if (/efris|fiscal|fisical|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
+    const sourceLabel = `${fileName} ${sheetName}`;
+    if (/purchase|supplier\s*payments|input\s*invoice/i.test(sourceLabel)) return 'efris_purchases';
+    return 'efris_sales';
+  }
   if (!/wht|withhold/i.test(fileName) && /\bvat\b|value\s*added|output\s*vat|input\s*vat|taxable\s*sales|vat\s*return/i.test(combined)) {
     return 'vat_return';
   }
   if (/ifmis|government\s*payment|ministry|mda|treasury|vote\s*name/i.test(combined)) {
     return 'ifmis';
-  }
-  if (/efris|fiscal|fisical|fdn|device\s*no|invoice\s*kind/i.test(combined)) {
-    if (/purchas|supplier|vendor|buyer\s*tin|input|expense/i.test(combined) && !/sales|output|turnover/i.test(combined)) {
-      return 'efris_purchases';
-    }
-    return 'efris_sales';
   }
   if (/wht|withhold/i.test(combined)) {
     const purchaseFile = /purchase|payables|supplier\s*payments/i.test(fileName);
@@ -432,6 +433,13 @@ function suggestMappingForHeaders(
     payeGrossPayCol,
     payeTaxablePayCol,
   };
+}
+
+export function suggestExternalColumnMapping(
+  headers: string[],
+  sourceType: ExternalSourceType
+): ColumnMappingConfig {
+  return suggestMappingForHeaders(headers, sourceType);
 }
 
 function buildRowsFrom2DGrid(grid: unknown[][]): {
