@@ -77,6 +77,7 @@ import {
   UploadReturnsView,
 } from './components/UploadAndProfileViews';
 import { ExternalDataView } from './components/ExternalDataView';
+import { PurchasesAnalysisView } from './components/PurchasesAnalysisView';
 import { SourceTraceDrawer } from './components/SourceTraceDrawer';
 import { ExaminationReportView } from './components/ExaminationReportView';
 
@@ -102,7 +103,8 @@ const NAV_GROUPS: Array<{
     label: 'Data & Evidence',
     items: [
       { id: 'upload', label: 'Upload Returns', icon: Upload },
-      { id: 'external-data', label: 'VAT, EFRIS, IFMIS & WHT', icon: FileCheck2 },
+      { id: 'external-data', label: 'Sales & Third-Party Evidence', icon: FileCheck2 },
+      { id: 'purchases', label: 'Purchases Reconciliation', icon: FileSpreadsheet },
     ],
   },
   {
@@ -661,6 +663,15 @@ export default function App() {
               externalRecords={externalRecords}
               onAddExternalRecords={handleAddExternalRecords}
               onDeleteExternalRecord={handleDeleteExternalRecord}
+            />
+          )}
+
+          {activeView === 'purchases' && (
+            <PurchasesAnalysisView
+              workspace={activeWorkspace}
+              sortedReturns={sortedReturns}
+              externalRecords={externalRecords}
+              onNavigate={setActiveView}
             />
           )}
 
