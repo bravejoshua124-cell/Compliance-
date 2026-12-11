@@ -141,7 +141,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await page.getByRole('button', { name: 'PAYE Payroll' }).click();
-    await expect(page.getByText(/PAYE examination caution/)).toBeVisible();
+    await expect(page.getByText(/PAYE note/)).toBeVisible();
 
     const csv = [
       'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
