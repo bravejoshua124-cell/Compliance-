@@ -155,15 +155,6 @@ export function buildExternalVarianceAnalysis(
 
   return sortedReturns.map((ret) => {
     const fy = ret.metadata.financialYear;
-    const periodStartMatch = ret.metadata.periodFrom.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/);
-    const periodStartTimestamp = periodStartMatch
-      ? Date.UTC(Number(periodStartMatch[3]), Number(periodStartMatch[2]) - 1, Number(periodStartMatch[1]))
-      : null;
-    const capitalAllowanceRegimeNote = periodStartTimestamp === null
-      ? 'Verify the applicable statutory depreciation regime for the return period, class mapping, asset additions/disposals and supporting invoices; period start is unavailable.'
-      : periodStartTimestamp < Date.UTC(2021, 6, 1)
-      ? 'Verify the pre-1 July 2021 four-pool regime (40%, 35%, 30% and 20%), asset class mapping, additions/disposals and supporting invoices.'
-      : 'Verify the post-1 July 2021 three-pool regime (40%, 30% and 20%), legacy fourth-column treatment, asset class mapping and supporting invoices.';
     const agg = aggByFy[fy];
     const v = (k: string) => getEffectiveFieldValue(ret.fields[k]);
 
@@ -2146,6 +2137,15 @@ export function runRiskAnalysis(
   for (const ret of sortedReturns) {
     const ind = computeYearIndicators(ret);
     const fy = ret.metadata.financialYear;
+    const periodStartMatch = ret.metadata.periodFrom.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const periodStartTimestamp = periodStartMatch
+      ? Date.UTC(Number(periodStartMatch[3]), Number(periodStartMatch[2]) - 1, Number(periodStartMatch[1]))
+      : null;
+    const capitalAllowanceRegimeNote = periodStartTimestamp === null
+      ? 'Verify the applicable statutory depreciation regime for the return period, class mapping, asset additions/disposals and supporting invoices; period start is unavailable.'
+      : periodStartTimestamp < Date.UTC(2021, 6, 1)
+      ? 'Verify the pre-1 July 2021 four-pool regime (40%, 35%, 30% and 20%), asset class mapping, additions/disposals and supporting invoices.'
+      : 'Verify the post-1 July 2021 three-pool regime (40%, 30% and 20%), legacy fourth-column treatment, asset class mapping and supporting invoices.';
 
     // 0. Short Accounting Period detection (< 330 days) — flag explicitly without annualizing
     const periodDays = getPeriodDurationDays(ret.metadata.periodFrom, ret.metadata.periodTo);
