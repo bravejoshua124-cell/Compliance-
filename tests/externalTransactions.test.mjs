@@ -196,7 +196,7 @@ test('VAT import keeps each declared tax base separate and does not infer generi
     'Financial Year,Month-Year,Standard Rated Sales,Zero Rated Sales,Exempt Local Sales,Capital Goods Sold (Business Assets),VAT Charged,Local Purchases,Imported Services,Input VAT',
     '2024/25,Jul-2024,100000000,20000000,5000000,3000000,18000000,40000000,2000000,7200000',
     '2024/25,Aug-2024,110000000,10000000,6000000,0,19800000,45000000,1000000,8100000',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'vat-monthly-summary.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
   assert.equal(inspected.suggestedSourceType, 'vat_return');
@@ -237,7 +237,7 @@ test('VAT import preserves missing category values as null rather than zero', as
   const csv = [
     'Financial Year,Month-Year,Standard Rated Sales,Zero Rated Sales,Exempt Local Sales',
     '2024/25,Jul-2024,100000000,,',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'vat-incomplete.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, []);
   const records = buildExternalRecordsFromSheet({
