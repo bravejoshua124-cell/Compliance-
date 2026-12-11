@@ -833,13 +833,11 @@ export function buildExternalRecordsFromSheet(params: {
         ? (() => { const local = toNumber(row[mapping.vatZeroRatedLocalSalesCol]); const exports = toNumber(row[mapping.vatZeroRatedExportSalesCol]); return local !== null && exports !== null ? local + exports : null; })()
         : mapping.vatZeroRatedSalesCol ? toNumber(row[mapping.vatZeroRatedSalesCol]) : null,
       exemptSales: mapping.vatExemptSalesCol ? toNumber(row[mapping.vatExemptSalesCol]) : null,
-      capitalGoodsSales: mapping.vatCapitalGoodsChargedSalesCol || mapping.vatCapitalGoodsDeemedSalesCol
-        ? (mapping.vatCapitalGoodsChargedSalesCol ? toNumber(row[mapping.vatCapitalGoodsChargedSalesCol]) ?? 0 : 0) +
-          (mapping.vatCapitalGoodsDeemedSalesCol ? toNumber(row[mapping.vatCapitalGoodsDeemedSalesCol]) ?? 0 : 0)
+      capitalGoodsSales: mapping.vatCapitalGoodsChargedSalesCol && mapping.vatCapitalGoodsDeemedSalesCol
+        ? (() => { const charged = toNumber(row[mapping.vatCapitalGoodsChargedSalesCol]); const deemed = toNumber(row[mapping.vatCapitalGoodsDeemedSalesCol]); return charged !== null && deemed !== null ? charged + deemed : null; })()
         : mapping.vatCapitalGoodsSalesCol ? toNumber(row[mapping.vatCapitalGoodsSalesCol]) : null,
-      outputVat: mapping.vatStandardRatedChargedTaxCol || mapping.vatStandardRatedDeemedTaxCol
-        ? (mapping.vatStandardRatedChargedTaxCol ? toNumber(row[mapping.vatStandardRatedChargedTaxCol]) ?? 0 : 0) +
-          (mapping.vatStandardRatedDeemedTaxCol ? toNumber(row[mapping.vatStandardRatedDeemedTaxCol]) ?? 0 : 0)
+      outputVat: mapping.vatStandardRatedChargedTaxCol && mapping.vatStandardRatedDeemedTaxCol
+        ? (() => { const charged = toNumber(row[mapping.vatStandardRatedChargedTaxCol]); const deemed = toNumber(row[mapping.vatStandardRatedDeemedTaxCol]); return charged !== null && deemed !== null ? charged + deemed : null; })()
         : mapping.vatOutputTaxCol ? toNumber(row[mapping.vatOutputTaxCol]) : null,
       deemedSales: vatDeemedSales,
       localPurchases: mapping.vatLocalPurchasesCol ? toNumber(row[mapping.vatLocalPurchasesCol]) : null,
