@@ -429,51 +429,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
         </section>
       )}}
 
-      <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">3. IT vs EFRIS sales result</h3>
-          <p className="mt-1 text-xs text-slate-600">The comparison is performed separately for each Income Tax financial year. Difference = IT declared sales minus EFRIS sales.</p>
-        </div>
-        {analysis.map((year) => {
-          const row = year.salesRows.find((item) => item.id === 'ext_efris');
-          if (!row) return null;
-          return (
-            <article key={year.returnId} className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">Financial year {year.financialYear}</div>
-                  <h4 className="mt-1 text-base font-semibold text-slate-900">Declared turnover compared with EFRIS invoices</h4>
-                </div>
-                {renderStatus(row.status)}
-              </div>
-              <div className="mt-4 grid gap-3 md:grid-cols-3">
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">Income Tax declared sales</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums text-slate-900">{row.returnAmount === null ? 'Not available' : 'UGX ' + formatUgx(row.returnAmount)}</div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">EFRIS sales invoices</div>
-                  <div className="mt-1 text-base font-semibold tabular-nums text-slate-900">{row.externalAmount === null ? 'Not uploaded / not mapped' : 'UGX ' + formatUgx(row.externalAmount)}</div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-xs text-slate-500">Difference (IT less EFRIS)</div>
-                  <div className={'mt-1 text-base font-semibold tabular-nums ' +
-                    (row.varianceAmount === null ? 'text-slate-500' : row.varianceAmount < 0 ? 'text-rose-700' : 'text-slate-900')}>
-                    {row.varianceAmount === null ? 'Not calculated' : formatSignedUgx(row.varianceAmount) + ' UGX'}
-                  </div>
-                  {row.variancePct !== null && <div className="mt-1 text-xs text-slate-500">{formatPercent(row.variancePct)} of IT declared sales</div>}
-                </div>
-              </div>
-              <p className="mt-3 border-t border-slate-100 pt-3 text-sm leading-relaxed text-slate-700">{row.finding}</p>
-              <p className="mt-2 text-xs leading-relaxed text-slate-500">This is an examination indicator, not an assessment. Verify the EFRIS sales basis, accounting treatment, credit notes, reporting cut-off and any non-EFRIS or exempt income before reaching a conclusion.</p>
-            </article>
-          );
-        })}
-        {analysis.length === 0 && (
-          <div className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600">No Income Tax financial years are available for comparison.</div>
-        )}
-      </section>
-      )}
+
     </div>
   );
 };
