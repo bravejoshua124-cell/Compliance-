@@ -1,6 +1,7 @@
 import type {
   CashFlowStatement,
   ExternalSummaryRecord,
+  ExternalTransactionRecord,
   ParsedReturn,
   ReconciliationCheck,
   RiskFlag,
@@ -2564,6 +2565,52 @@ export function runRiskAnalysis(
   // Sort High -> Medium -> Low -> Info
   const order: Record<RiskFlag['severity'], number> = { High: 0, Medium: 1, Low: 2, Info: 3 };
   return risks.sort((a, b) => order[a.severity] - order[b.severity]);
+}
+
+export interface WhtTaxCalculationCheck {
+  expectedTax: number | null;
+  deductionVariance: number | null;
+  remittanceVariance: number | null;
+  status: 'CONSISTENT' | 'REVIEW' | 'INSUFFICIENT DATA';
+  note: string;
+}
+
+/**
+ * Arithmetic verification of a WHT third-party line.
+ * This checks Amount Paid × reported rate against tax deducted and, where supplied,
+ * tax remitted against tax deducted. It does not determine the legally applicable rate.
+ */
+export function assessWhtTaxCalculation(
+  payment: ExternalTransactionRecord
+): WhtTaxCalculationCheck {
+  const amountPaid = payment.amount ?? payment.grossAmount;
+  if (amountPaid === null || payment.taxRate === null || payment.taxDeducted === null) {
+    return {
+      expectedTax: null,
+      deductionVariance: null,
+      remittanceVariance: null,
+      status: 'INSUFFICIENT DATA',
+      note: 'Amount paid, tax rate and tax deducted are required for the arithmetic check.',
+    };
+  }
+
+  const expectedTax = Number((amountPaid * payment.taxRate / 100).toFixed(2));
+  const deductionVariance = Number((payment.taxDeducted - expectedTax).toFixed(2));
+  const remittanceVariance = payment.taxRemitted === null
+    ? null
+    : Number((payment.taxRemitted - payment.taxDeducted).toFixed(2));
+  const deductionDiffers = Math.abs(deductionVariance) > TOLERANCE;
+  const remittanceDiffers = remittanceVariance !== null && Math.abs(remittanceVariance) > TOLERANCE;
+
+  return {
+    expectedTax,
+    deductionVariance,
+    remittanceVariance,
+    status: deductionDiffers || remittanceDiffers ? 'REVIEW' : 'CONSISTENT',
+    note: deductionDiffers || remittanceDiffers
+      ? 'Verify the payment amount, applicable rate, tax base, tax deducted and tax remitted against the source return and payment evidence.'
+      : 'Tax deducted agrees with Amount Paid × reported rate; tax remittance also agrees where supplied. Confirm the reported rate is applicable to the payment nature.',
+  };
 }
 
 export interface ExternalTransactionMatchRow {
