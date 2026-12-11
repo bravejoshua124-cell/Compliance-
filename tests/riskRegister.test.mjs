@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTaxRiskRegister } from '../src/engine/riskRegisterEngine.ts';
+import { calculateExpenseToSalesRatio, hasMaterialExpenseRatioIncrease } from '../src/engine/riskAndValidationEngine.ts';
 import { areComparableFullYearPeriods } from '../src/engine/riskAndValidationEngine.ts';
 
 const risk = {
@@ -57,4 +58,14 @@ test('year-on-year trend analysis requires complete, comparable accounting perio
     period('invalid', '30/06/2024'),
     period('01/07/2024', '30/06/2025'),
   ), false);
+});
+
+test('expense-to-sales risk ratio requires valid source amounts and a material within-taxpayer increase', () => {
+  assert.equal(calculateExpenseToSalesRatio(250, 1000), 25);
+  assert.equal(calculateExpenseToSalesRatio(null, 1000), null);
+  assert.equal(calculateExpenseToSalesRatio(250, 0), null);
+  assert.equal(calculateExpenseToSalesRatio(250, null), null);
+  assert.equal(hasMaterialExpenseRatioIncrease(20, 25), true);
+  assert.equal(hasMaterialExpenseRatioIncrease(20, 24.99), false);
+  assert.equal(hasMaterialExpenseRatioIncrease(null, 30), false);
 });
