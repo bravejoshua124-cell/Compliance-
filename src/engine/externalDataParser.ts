@@ -429,7 +429,15 @@ function suggestMappingForHeaders(
     descriptionCol,
     returnNumberCol,
     grossUpWhtSalesAt6Pct: sourceType === 'wht_sales' && !salesCol && Boolean(taxCol),
-    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\s_-]*rated[\s_-]*sales/i, /standard[\s_-]*rated.*amount/i]) : '',
+    vatStandardRatedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\\s_-]*rated[\\s_-]*sales.*amount/i]) : '',
+    vatZeroRatedLocalSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\\s_-]*rated[\\s_-]*sales.*local/i]) : '',
+    vatZeroRatedExportSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\\s_-]*rated[\\s_-]*sales.*export/i]) : '',
+    vatStandardRatedChargedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\\s_-]*rated.*vat[\\s_-]*charged.*amount/i]) : '',
+    vatStandardRatedDeemedSalesCol: isVat ? findBestHeaderCol(headers, [/standard[\\s_-]*rated.*vat[\\s_-]*deemed.*amount/i]) : '',
+    vatStandardRatedChargedTaxCol: isVat ? findBestHeaderCol(headers, [/standard[\\s_-]*rated.*vat[\\s_-]*charged.*tax/i]) : '',
+    vatStandardRatedDeemedTaxCol: isVat ? findBestHeaderCol(headers, [/standard[\\s_-]*rated.*vat[\\s_-]*deemed.*tax/i]) : '',
+    vatCapitalGoodsChargedSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\\s_-]*goods.*vat[\\s_-]*charged.*amount/i]) : '',
+    vatCapitalGoodsDeemedSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\\s_-]*goods.*vat[\\s_-]*deemed.*amount/i]) : '',
     vatZeroRatedSalesCol: isVat ? findBestHeaderCol(headers, [/zero[\s_-]*rated[\s_-]*sales/i, /zero[\s_-]*rated.*amount/i]) : '',
     vatExemptSalesCol: isVat ? findBestHeaderCol(headers, [/exempt.*sales/i, /exempt.*local/i]) : '',
     vatCapitalGoodsSalesCol: isVat ? findBestHeaderCol(headers, [/capital[\s_-]*goods.*sold/i, /capital[\s_-]*goods[\s_-]*sales/i]) : '',
@@ -454,35 +462,33 @@ export function suggestExternalColumnMapping(
 function buildPeriodwiseVatRows(grid: unknown[][]): { headers: string[]; rows: Array<Record<string, unknown>>; reportTaxpayerTin?: string } | null {
   const headerIndex = grid.findIndex((row) =>
     row.some((cell) => /month[- ]year/i.test(String(cell ?? ''))) &&
-    row.some((cell) => /sr\.?\s*no/i.test(String(cell ?? '')))
+    row.some((cell) => /sr\\.?\\s*no/i.test(String(cell ?? '')))
   );
   if (headerIndex < 2) return null;
   const metadataText = grid.slice(0, headerIndex).flat().map((v) => String(v ?? '')).join(' ');
-  const tinMatch = metadataText.match(/TIN\s*of\s*Taxpayer\s*[:\-]?\s*(\d{8,12})/i);
+  const tinMatch = metadataText.match(/TIN\\s*of\\s*Taxpayer\\s*[:\\-]?\\s*(\\d{8,12})/i);
   const headerRows = grid.slice(Math.max(0, headerIndex - 2), headerIndex + 1);
   const width = Math.max(...headerRows.map((row) => row.length));
+  const parentLabels = headerRows.map(() => '');
   const headers: string[] = [];
-  const parentByCol: string[] = [];
   for (let c = 0; c < width; c++) {
     const parts: string[] = [];
-    for (const row of headerRows) {
-      const value = normalizeHeader(row[c]);
+    for (let r = 0; r < headerRows.length; r++) {
+      const value = normalizeHeader(headerRows[r][c]);
       if (value) {
+        if (!/amount|tax|local|exports?|number|month-year/i.test(value)) parentLabels[r] = value;
         parts.push(value);
-        if (!/amount|tax|local|exports?|number|month-year/i.test(value)) parentByCol[c] = value;
-      } else if (parentByCol[c] && parts.length === 0) {
-        parts.push(parentByCol[c]);
+      } else if (parentLabels[r]) {
+        parts.push(parentLabels[r]);
       }
     }
-    const unique = [...new Set(parts)];
-    headers.push(unique.join(' ').replace(/\s+/g, ' ').trim() || `Column_${c + 1}`);
+    headers.push([...new Set(parts)].join(' ').replace(/\\s+/g, ' ').trim() || `Column_${c + 1}`);
   }
   const rows: Array<Record<string, unknown>> = [];
   for (let r = headerIndex + 1; r < grid.length; r++) {
     const values = grid[r] || [];
     if (!values.some((value) => String(value ?? '').trim() !== '')) continue;
-    const month = values[1];
-    if (!parseFlexibleDateToDmy(month)) continue;
+    if (!parseFlexibleDateToDmy(values[1])) continue;
     const obj: Record<string, unknown> = {};
     headers.forEach((header, c) => { obj[header] = values[c] ?? ''; });
     rows.push(obj);
