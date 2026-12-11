@@ -62,6 +62,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: /Load Sample Returns \(Ductus Pharmaceuticals\)/ }).click();
     await page.getByRole('button', { name: 'Upload third-party data' }).click();
     await expect(page.getByRole('heading', { name: 'IT, VAT and EFRIS sales reconciliation' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Annual sales comparison' })).toBeVisible();
     await expect(page.getByText('VAT declared sales')).toBeVisible();
     await expect(page.getByText('IT less VAT')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Upload supporting sales evidence' })).toHaveCount(0);
