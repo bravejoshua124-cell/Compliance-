@@ -470,11 +470,13 @@ test('EFRIS sales rows with missing or non-matching Seller TIN are not imported'
 test('URA VAT periodwise workbook aggregates VAT sales by financial year and validates report TIN', async () => {
   const workbook = XLSX.utils.book_new();
   const grid = [
-    ['TIN of Taxpayer', '1000358204'],
     ['Periodwise Summary of Sales and Purchase declared in VAT'],
-    ['', '', '', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
-    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', ''],
-    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount'],
+    ['', 'Details: Sales TIN of Taxpayer: 1000358204 Return Period From Month: July Return Period From Year: 2024 Return Period To Month: June Return Period To Year: 2025'],
+    [],
+    [],
+    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
+    ['', '', '', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', 'Amount'],
+    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', ''],
     [1, 'June 2025', '80010000463452', 0, 0, 0, 3823059955, 688150791, 0, 0, 1000000, 180000, 0, 0, 2000000],
     [2, 'March 2025', '80010000463452', 0, 0, 0, 93257927, 16786426, 0, 0, 0, 0, 0, 0, 0],
     [3, 'May 2025', '80010000463452', 0, 0, 0, 274844286, 49471971, 0, 0, 0, 0, 0, 0, 0],
@@ -520,11 +522,13 @@ test('URA VAT periodwise workbook aggregates VAT sales by financial year and val
 test('VAT sales are incomplete when a required monthly sales category is blank', async () => {
   const workbook = XLSX.utils.book_new();
   const grid = [
-    ['TIN of Taxpayer', '1000358204'],
     ['Periodwise Summary of Sales and Purchase declared in VAT'],
-    ['', '', '', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
-    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', ''],
-    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount'],
+    ['', 'Details: Sales TIN of Taxpayer: 1000358204'],
+    [],
+    [],
+    ['Sr. No.', 'Month-Year', 'NIN/BRN Number', 'Zero Rated Sales', '', 'Exempt Local Sales', 'Standard Rated Sales', '', '', '', 'Capital Goods Sold (Business Assets)', '', '', '', 'Imported Services'],
+    ['', '', '', 'Local', 'Exports', '', 'VAT Charged', '', 'VAT Deemed', '', 'VAT Charged', '', 'VAT Deemed', '', 'Amount'],
+    ['', '', '', '', '', '', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', 'Amount', 'Tax', ''],
     [1, 'June 2025', '80010000463452', 0, '', 0, 3823059955, 688150791, 0, 0, 0, 0, 0, 0, 0],
   ];
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(grid), 'Sheet1');
