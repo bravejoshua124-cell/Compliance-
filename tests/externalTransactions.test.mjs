@@ -552,7 +552,7 @@ test('IFMIS supplier payment report preserves FDN and paid-amount evidence witho
     'IFMS SUPPLIER TIN,IFMS SUPPLIER NAME,IFMS INVOICE NUMBER,IFMS INVOICE DATE,FDN,FDN AMOUNT,FDN DATE,SUPPLIER NAME ON FDN,SUPPLIER TIN ON FDN,STATION NAME,BUYER / VOTE NAME,BUYER / VOTE TIN,BUYER NAME ON FDN,BUYER TIN ON FDN,STATION NAME.1,INVOICE DESCRIPTION,EFT NUMBER,EFT AMOUNT,INVOICE AMOUNT PAID,PAYMENT DATE,INVOICE CURRENCY',
     '1000358204,Example Supplier Ltd,INV-001,2026-10-01,FDN-001,6000000,2026-10-01,Example Supplier Ltd,1000358204,MBARARA,Ministry Example,1000000001,Ministry Example,1000000001,PSO CENTRAL GOVT,Works payment,EFT-001,5694915,5694915,2026-10-02,UGX',
     '1000358204,Example Supplier Ltd,INV-002,2026-06-01,,,,,,,,,,PSO LOCAL GOVT,Works payment,EFT-002,1000000,1000000,2026-06-25,UGX',
-  ].join('\\n');
+  ].join('\n');
   const file = new File([csv], 'ifmis-supplier-payments.csv', { type: 'text/csv' });
   const inspected = await inspectExternalFile(file, [], 'ifmis');
   const mapping = inspected.sheets[0].suggestedMapping;
