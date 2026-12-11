@@ -784,6 +784,7 @@ export function buildExternalRecordsFromSheet(params: {
           capitalGoodsSales: null, outputVat: null, deemedSales: null,
           localPurchases: null, importPurchases: null, inputVat: null, importedServices: null,
         },
+        payeSummary: { grossEmoluments: null, taxablePay: null, taxDeducted: null, taxRemitted: null, employeeCount: 0 },
       };
       grouped.set(fy, grp);
     }
@@ -1080,6 +1081,15 @@ export function downloadExternalTemplate(sourceType: ExternalSourceType): void {
         '2024/25,30/09/2024,PV-2024-28,TransAfrica Hauliers,64000000,3840000',
       ].join('\n'),
     },
+    paye: {
+      name: 'URA_PAYE_Payroll_Template.csv',
+      csv: [
+        'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
+        '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+        '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000002,Sample Employee 2,EMP-002,3200000,3000000,540000,540000',
+      ].join('\\n'),
+    },
+
   };
 
   const tpl = templates[sourceType];
