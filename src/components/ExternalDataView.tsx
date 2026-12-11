@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, FileSpreadsheet, Info, Trash2, Upload } from 'lucide-react';
+import { FileSpreadsheet, Trash2, Upload } from 'lucide-react';
 import type {
   ExternalSummaryRecord,
   ExternalSourceType,
@@ -14,9 +14,8 @@ import {
   type ColumnMappingConfig,
   type InspectedExternalFile,
 } from '../engine/externalDataParser';
-import { formatPercent, formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
+import { formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
 import { buildExternalVarianceAnalysis } from '../engine/riskAndValidationEngine';
-import type { StandardCheckStatus } from '../engine/financialStatementsEngine';
 
 interface ExternalDataViewProps {
   workspace: TaxpayerWorkspace | null;
@@ -118,7 +117,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const handleImport = () => {
     if (!workspace || !activeSheet || !mapping) return;
     if (!workspace.tin.trim()) {
-      setStatusMsg({ type: 'err', text: 'The active taxpayer TIN is unavailable. Confirm the taxpayer profile before importing EFRIS data.' });
+      setStatusMsg({ type: 'err', text: 'The active taxpayer TIN is unavailable. Confirm the taxpayer profile before importing external evidence.' });
       return;
     }
     if (selectedSourceType === 'efris_sales' && !mapping.taxpayerTinCol) {
@@ -159,22 +158,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const renderStatus = (status: StandardCheckStatus) => {
-    const Icon = status === 'PASS' ? CheckCircle2 :
-      status === 'FAILED' ? AlertCircle :
-      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? AlertTriangle : Info;
-    const label = status === 'PASS' ? 'Consistent' :
-      status === 'FAILED' ? 'Difference flagged' :
-      status === 'REVIEW' ? 'Needs checking' :
-      status === 'INSUFFICIENT DATA' ? 'Missing information' : 'Not applicable';
-    const tone = status === 'PASS' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' :
-      status === 'FAILED' ? 'border-rose-200 bg-rose-50 text-rose-800' :
-      status === 'REVIEW' || status === 'INSUFFICIENT DATA' ? 'border-amber-200 bg-amber-50 text-amber-900' :
-      'border-slate-200 bg-slate-50 text-slate-600';
-    return <span className={'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ' + tone}>
-      <Icon className="h-3.5 w-3.5" />{label}
-    </span>;
-  };
+
 
   if (!workspace) {
     return <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
@@ -205,8 +189,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
             <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{sortedReturns.length}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
-            <div className="text-xs text-slate-500">EFRIS sales datasets</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{efrisRecords.length}</div>
+            <div className="text-xs text-slate-500">External sales datasets</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{externalRecords.filter((record) => record.sourceType === 'efris_sales' || record.sourceType === 'vat_return').length}</div>
           </div>
           <div className="rounded-md bg-slate-50 p-3">
             <div className="text-xs text-slate-500">Financial years compared</div>
