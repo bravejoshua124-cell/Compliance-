@@ -143,7 +143,7 @@ test.describe('URA analysis application', () => {
 
     const csv = [
       'Financial Year,Payment Date,Employer TIN,Employer Name,Employee TIN,Employee Name,Employee Number,Gross Emoluments (UGX),Taxable Pay (UGX),PAYE Tax Deducted (UGX),PAYE Tax Remitted (UGX)',
-      '2024/25,31/07/2024,1000358204,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
+      '2024/25,31/07/2024,,Example Employer Ltd,CM900000000001,Sample Employee,EMP-001,4500000,4200000,850000,850000',
     ].join('\n');
     await page.locator('input[type="file"]').last().setInputFiles({
       name: 'paye-payroll.csv',
