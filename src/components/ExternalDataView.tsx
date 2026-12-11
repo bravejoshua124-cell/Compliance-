@@ -18,7 +18,6 @@ import { formatSignedUgx, formatUgx } from '../engine/comparativeEngine';
 import { buildExternalVarianceAnalysis, buildExternalTransactionReconciliation } from '../engine/riskAndValidationEngine';
 import { findIfmisWhtOverlaps } from '../engine/thirdPartyOverlap';
 import { buildIfmisEfrisReconciliation } from '../engine/ifmisEfrisReconciliation';
-import { buildIfmisBuyerYearComparison } from '../engine/ifmisBuyerComparison';
 
 interface ExternalDataViewProps {
   workspace: TaxpayerWorkspace | null;
@@ -46,18 +45,6 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
   const [selectedSourceType, setSelectedSourceType] = useState<ExternalSourceType>('efris_sales');
   const ifmisRecords = useMemo(() => externalRecords.filter((record) => record.sourceType === 'ifmis'), [externalRecords]);
   const ifmisReconciliation = useMemo(() => buildIfmisEfrisReconciliation(externalRecords), [externalRecords]);
-  const ifmisBuyerComparison = useMemo(() => buildIfmisBuyerYearComparison(externalRecords), [externalRecords]);
-  const buyerPivotYears = ifmisBuyerComparison.financialYears;
-  const buyerPivotNames = Array.from(new Set(ifmisBuyerComparison.rows.map((row) => row.buyerName))).sort((a, b) => a.localeCompare(b));
-  const buyerPivotGrandTotal = (key: 'ifmisPayments' | 'efrisSales' | 'paymentsNotMatchedToEfris' | 'efrisExcessOverIfmis') => {
-    const values = ifmisBuyerComparison.totalsByYear.map((row) => row[key]);
-    return values.length > 0 && values.every((value) => value !== null)
-      ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null;
-  };
-  const buyerPivotDisplay = (value: number | null) => value === null
-    ? <span className="text-slate-400">Not available</span>
-    : value === 0 ? <span className="text-slate-400">—</span>
-    : <span className="tabular-nums">{formatUgx(value)}</span>;
   const whtSalesRecords = useMemo(() => externalRecords.filter((record) => record.sourceType === 'wht_sales'), [externalRecords]);
   const whtReconciliation = useMemo(() => buildExternalTransactionReconciliation(externalRecords), [externalRecords]);
   const ifmisWhtOverlap = useMemo(() => findIfmisWhtOverlaps(externalRecords), [externalRecords]);
@@ -422,15 +409,6 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     })}
                   </tr>
                   <tr className="border-b border-slate-100">
-                    <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments without FDN recorded</th>
-                    {comparisonYears.map((fy) => {
-                      const records = ifmisRecords.filter((record) => record.financialYear === fy);
-                      const txns = records.flatMap((record) => record.transactionRows ?? []);
-                      const count = txns.filter((row) => !row.ifmisFdn?.trim()).length;
-                      return <td key={fy} className="px-3 py-3 text-right">{records.length === 0 ? <span className="text-slate-400">Not uploaded</span> : <span className="tabular-nums">{count} / {txns.length} payments</span>}</td>;
-                    })}
-                  </tr>
-                  <tr className="border-b border-slate-100">
                     <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-3 text-left font-medium text-slate-700">IFMIS payments potentially not fiscalised (gross/payment basis)</th>
                     {comparisonYears.map((fy) => {
                       const rows = ifmisReconciliation.rows.filter((row) => row.payment.financialYear === fy && row.potentialUndeclaredSales);
@@ -473,120 +451,6 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
           <div className="px-4 pb-3 text-xs text-slate-500">This reconciliation is an examination lead, not an assessment. Confirm accounting treatment, reporting periods, credit notes, non-VATable income and timing differences.</div>
         </section>
        )}
-
-      {mode === 'analysis' && ifmisBuyerComparison.rows.length > 0 && (
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3">
-            <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Third-party comparison · Buyer / vote analysis</div>
-            <h3 className="mt-1 text-sm font-semibold text-slate-900">IFMIS payments compared with EFRIS sales by buyer and financial year</h3>
-            <p className="mt-1 max-w-4xl text-xs leading-relaxed text-slate-600">This comparison follows the buyer/vote pivot approach: aggregate IFMIS payment records and EFRIS sales records separately for each buyer and financial year, then identify the positive IFMIS excess for each buyer. Buyers present in only one source remain visible.</p>
-          </div>
-          <div className="space-y-5 p-4">
-            {([
-              { key: 'ifmisPayments', title: 'IFMIS Payments', totalKey: 'ifmisPayments', description: 'Payments grouped by IFMIS Buyer / Vote Name.' },
-              { key: 'efrisSales', title: 'EFRIS Sales', totalKey: 'efrisSales', description: 'EFRIS sales grouped by the corresponding buyer name.' },
-              { key: 'paymentsNotMatchedToEfris', title: 'Payments not matched to EFRIS (positive difference only)', totalKey: 'paymentsNotMatchedToEfris', description: 'IFMIS payments less EFRIS sales for each buyer and financial year, floored at zero. EFRIS-only or higher EFRIS values do not create a negative undeclared-sales figure.' },
-              { key: 'efrisExcessOverIfmis', title: 'EFRIS sales exceeding IFMIS payments', totalKey: 'efrisExcessOverIfmis', description: 'Shown separately so that an EFRIS excess is not offset against another buyer’s IFMIS payment excess.' },
-            ] as const).map((metric) => (
-              <div key={metric.key}>
-                <div className="mb-2">
-                  <h4 className="text-xs font-semibold text-slate-800">{metric.title}</h4>
-                  <p className="mt-1 text-xs text-slate-500">{metric.description}</p>
-                </div>
-                <div className="overflow-x-auto rounded-md border border-slate-200">
-                  <table className="min-w-full border-collapse text-xs">
-                    <thead className="bg-slate-50">
-                      <tr>
-                        <th className="sticky left-0 min-w-64 border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-700">Buyer / Vote Name</th>
-                        {buyerPivotYears.map((fy) => <th key={fy} className="min-w-36 border-b border-slate-200 px-3 py-2 text-right font-semibold text-slate-700">{fy}</th>)}
-                        <th className="min-w-40 border-b border-slate-200 px-3 py-2 text-right font-semibold text-slate-800">Grand Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {buyerPivotNames.map((buyerName) => (
-                        <tr key={buyerName} className="border-b border-slate-100">
-                          <th className="sticky left-0 border-r border-slate-100 bg-white px-3 py-2 text-left font-medium text-slate-700">{buyerName}</th>
-                          {buyerPivotYears.map((fy) => {
-                            const row = ifmisBuyerComparison.rows.find((item) => item.buyerName === buyerName && item.financialYear === fy);
-                            return <td key={fy} className="px-3 py-2 text-right">{buyerPivotDisplay(row ? row[metric.key] : null)}</td>;
-                          })}
-                          <td className="px-3 py-2 text-right font-semibold">{buyerPivotDisplay(buyerPivotYears.every((fy) => {
-                            const row = ifmisBuyerComparison.rows.find((item) => item.buyerName === buyerName && item.financialYear === fy);
-                            return row && row[metric.key] !== null;
-                          }) ? buyerPivotYears.reduce((sum, fy) => sum + (ifmisBuyerComparison.rows.find((item) => item.buyerName === buyerName && item.financialYear === fy)?.[metric.key] ?? 0), 0) : null)}</td>
-                        </tr>
-                      ))}
-                      <tr className="bg-slate-50">
-                        <th className="sticky left-0 border-r border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-800">Grand Total</th>
-                        {buyerPivotYears.map((fy) => {
-                          const total = ifmisBuyerComparison.totalsByYear.find((item) => item.financialYear === fy);
-                          return <td key={fy} className="px-3 py-2 text-right font-semibold">{buyerPivotDisplay(total?.[metric.totalKey] ?? null)}</td>;
-                        })}
-                        <td className="px-3 py-2 text-right font-bold">{buyerPivotDisplay(buyerPivotGrandTotal(metric.totalKey))}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
-            <strong>Interpretation and limitations:</strong> IFMIS uses the invoice amount paid where available (otherwise the parsed payment amount); EFRIS uses the parsed net sales amount. Confirm that both amounts are on a comparable VAT-inclusive or VAT-exclusive basis, and examine payment timing, prior-period invoices, partial settlements, retentions, credit notes, exemptions and non-taxable supplies. Buyer matching uses normalized Buyer / Vote Name; spelling or naming differences may require manual confirmation. A positive difference is an examination lead only and does not by itself establish that the amount was omitted from VAT or Income Tax returns.
-            {ifmisBuyerComparison.truncated && <span className="ml-1 font-semibold text-amber-800">One or more source transaction populations were truncated; totals are incomplete.</span>}
-          </div>
-        </section>
-      )}
-
-      {mode === 'analysis' && ifmisRecords.length > 0 && (
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3">
-            <div className="text-xs font-semibold uppercase tracking-wide text-blue-700">Third-party verification · IFMIS</div>
-            <h3 className="mt-1 text-sm font-semibold text-slate-900">IFMIS FDN verification against EFRIS</h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">The IFMIS FDN amount is shown once, VAT-inclusive. Payments with no FDN, an FDN not traceable in EFRIS, or no matching paying-entity TIN on the invoice are flagged as potentially un-fiscalised sales. Where an FDN is matched, the application compares exclusive amounts.</p>
-          </div>
-          <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div><div className="text-xs text-slate-500">IFMIS payments reviewed</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payments}</div></div>
-            <div><div className="text-xs text-slate-500">Payer appears on EFRIS invoice</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.payerAppears}</div></div>
-            <div><div className="text-xs text-slate-500">Exclusive amounts agree</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountsAgree}</div></div>
-            <div><div className="text-xs text-slate-500">Different amounts – review</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.amountDifferences}</div></div>
-            <div><div className="text-xs text-slate-500">Potentially not fiscalised</div><div className="mt-1 text-lg font-semibold tabular-nums">{ifmisReconciliation.potentialUndeclaredCount}</div><div className="text-xs text-slate-500">Gross/payment basis: {formatUgx(ifmisReconciliation.potentialUndeclaredAmountInclusive)}</div></div>
-          </div>
-          {ifmisReconciliation.rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-collapse text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-semibold">Payment date</th>
-                    <th className="px-3 py-2 text-left font-semibold">FDN</th>
-                    <th className="px-3 py-2 text-left font-semibold">Paying entity</th>
-                    <th className="px-3 py-2 text-right font-semibold">FDN amount incl. VAT (UGX)</th>
-                    <th className="px-3 py-2 text-right font-semibold">Potential payment value (UGX)</th>
-                    <th className="px-3 py-2 text-left font-semibold">EFRIS invoice</th>
-                    <th className="px-3 py-2 text-right font-semibold">EFRIS amount excl. VAT (UGX)</th>
-                    <th className="px-3 py-2 text-left font-semibold">Verification result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ifmisReconciliation.rows.map((row) => (
-                    <tr key={row.id} className="border-t border-slate-100 align-top">
-                      <td className="px-3 py-2">{row.payment.transactionDate || 'Date unavailable'}</td>
-                      <td className="px-3 py-2 font-mono text-slate-700">{row.payment.ifmisFdn || 'Not recorded'}</td>
-                      <td className="px-3 py-2"><div>{row.payment.ifmisBuyerName || row.payment.counterpartyName || 'Not recorded'}</div><div className="mt-1 text-slate-500">{row.payment.ifmisBuyerTin || row.payment.counterpartyTin || ''}</div></td>
-                      <td className="px-3 py-2 text-right tabular-nums">{row.fdnAmountInclusive == null ? '—' : formatUgx(row.fdnAmountInclusive)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{row.potentialUndeclaredSales ? (row.potentialSalesAmountInclusive == null ? 'Unavailable' : formatUgx(row.potentialSalesAmountInclusive)) : '—'}</td>
-                      <td className="px-3 py-2 font-mono text-slate-700">{row.invoice?.reference || '—'}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{row.efrisAmountExclusive == null ? '—' : formatUgx(row.efrisAmountExclusive)}</td>
-                      <td className="px-3 py-2"><div className={row.status === 'Invoice issued – exclusive amounts agree' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-800'}>{row.status}</div>{row.exclusiveDifference !== null && <div className="mt-1 text-slate-500">Exclusive-basis difference: {formatSignedUgx(row.exclusiveDifference)}</div>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <div className="p-4 text-xs text-slate-500">No transaction-level IFMIS rows are available in the uploaded report.</div>}
-          {ifmisReconciliation.truncated && <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">The IFMIS or EFRIS transaction list was truncated. The verification population is incomplete.</div>}
-          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">No-FDN payments, FDNs not found in EFRIS and payments whose IFMIS paying-entity TIN is not shown on the linked EFRIS invoice are flagged as potential undeclared sales. The displayed amount is the IFMIS payment/invoice-paid value on a gross/payment basis; it is not automatically a VAT-exclusive sales base or an assessment. Verify the underlying supply, payment basis, period, retentions, partial settlements and any exemption or non-taxable treatment.</div>
-        </section>
-      )}
 
       {mode === 'analysis' && whtSalesRecords.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white">
