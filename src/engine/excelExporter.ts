@@ -1564,7 +1564,7 @@ export async function buildExcelWorkbookBuffer(
     ];
     styleTitleBanner(
       ws,
-      'Sales & Claimed Expenses vs VAT, EFRIS, IFMIS & WHT',
+      'P&L, Balance Sheet & Tax Credits vs VAT, EFRIS, IFMIS & WHT',
       headerLine,
       headers.length
     );
@@ -1575,7 +1575,7 @@ export async function buildExcelWorkbookBuffer(
     });
 
     for (const yr of externalVariances) {
-      for (const item of [...yr.salesRows, ...yr.expenseRows]) {
+      for (const item of [...yr.salesRows, ...yr.expenseRows, ...yr.balanceSheetAndTaxRows]) {
         const r = ws.addRow([
           yr.financialYear,
           item.domain,

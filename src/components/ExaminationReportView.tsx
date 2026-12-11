@@ -203,7 +203,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
                     <table className="w-full border-collapse text-left text-[9px]">
                       <thead><tr className="border-b border-slate-400 bg-slate-100"><th className="p-1.5">Area</th><th className="p-1.5">External source</th><th className="p-1.5">Comparison baseline</th><th className="p-1.5">Baseline amount</th><th className="p-1.5">Source amount</th><th className="p-1.5">Variance</th><th className="p-1.5">Status / examination note</th></tr></thead>
                       <tbody>
-                        {[...year.salesRows, ...year.expenseRows].map((row) => (
+                        {[...year.salesRows, ...year.expenseRows, ...year.balanceSheetAndTaxRows].map((row) => (
                           <tr key={row.id} className="border-b border-slate-200 align-top">
                             <td className="p-1.5">{row.domain}</td>
                             <td className="p-1.5 font-semibold">{row.sourceLabel}</td>
