@@ -137,6 +137,7 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
       group.reasons.add('An IFMIS FDN amount is unavailable.');
       continue;
     }
+    group.paymentInclusive = Number((group.paymentInclusive + amount).toFixed(2));
 
     const matches = invoiceByFdn.get([buyerTin, fy, fdn].join('|')) ?? [];
     if (matches.length !== 1) {
@@ -154,7 +155,6 @@ export function buildIfmisEfrisReconciliation(records: ExternalSummaryRecord[]):
       group.reasons.add('The matched EFRIS VAT amount is missing or inconsistent with the IFMIS FDN amount.');
       continue;
     }
-    group.paymentInclusive = Number((group.paymentInclusive + amount).toFixed(2));
     group.vatAmount = Number((group.vatAmount + vat).toFixed(2));
     group.paymentExclusive = Number((group.paymentExclusive + amount - vat).toFixed(2));
   }
