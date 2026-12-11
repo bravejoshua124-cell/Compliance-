@@ -146,10 +146,6 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
       setStatusMsg({ type: 'err', text: 'Map the EFRIS sales amount column before importing.' });
       return;
     }
-    if (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null)) {
-      setStatusMsg({ type: 'err', text: 'One or more VAT periods have incomplete required sales categories. Review the workbook; incomplete periods cannot be imported as a complete annual sales figure.' });
-      return;
-    }
     if (previewRecords.length === 0) {
       setStatusMsg({
         type: 'err',
@@ -161,7 +157,8 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
     setStatusMsg({
       type: 'ok',
       text: 'Imported ' + previewRecords.reduce((sum, record) => sum + record.recordCount, 0) +
-        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).',
+        ' ' + (selectedSourceType === 'vat_return' ? 'VAT monthly records' : 'EFRIS sales rows') + ' across ' + previewRecords.length + ' financial year(s).' +
+        (selectedSourceType === 'vat_return' && previewRecords.some((record) => record.salesAmount === null) ? ' One or more financial years are marked incomplete for officer review.' : ''),
     });
     setInspected(null);
     setMapping(null);
@@ -321,7 +318,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                 <button
                   type="button"
                   onClick={handleImport}
-                  disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\D/g, '') !== workspace.tin.replace(/\D/g, '') || previewRecords.some((record) => record.salesAmount === null))) || previewRecords.length === 0}
+                  disabled={(selectedSourceType === 'efris_sales' && (!mapping?.salesCol || !mapping?.taxpayerTinCol)) || (selectedSourceType === 'vat_return' && (!activeSheet?.reportTaxpayerTin || activeSheet.reportTaxpayerTin.replace(/\D/g, '') !== workspace.tin.replace(/\D/g, ''))) || previewRecords.length === 0}
                   className="mt-3 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {selectedSourceType === 'vat_return' ? 'Import VAT sales summary' : 'Import matched EFRIS sales'}
