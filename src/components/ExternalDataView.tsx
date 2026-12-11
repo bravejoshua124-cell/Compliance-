@@ -267,7 +267,7 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => downloadExternalTemplate('efris_sales')}
+                onClick={() => downloadExternalTemplate(selectedSourceType === 'vat_return' ? 'vat_return' : selectedSourceType === 'ifmis' ? 'ifmis' : 'efris_sales')}
                 className="mt-3 text-xs font-medium text-slate-700 underline"
               >
                 {selectedSourceType === 'vat_return' ? 'Use the original URA VAT periodwise summary workbook' : 'Download EFRIS sales template'}
@@ -289,6 +289,31 @@ export const ExternalDataView: React.FC<ExternalDataViewProps> = ({
                     {inspected.sheets.map((sheet, index) => <option key={sheet.sheetName} value={index}>{sheet.sheetName}</option>)}
                   </select>
                 </label>
+              )}
+              {mapping && activeSheet && selectedSourceType === 'ifmis' && (
+                <div className="grid gap-3 md:grid-cols-3">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Supplier / taxpayer TIN
+                    <select value={mapping.taxpayerTinCol} onChange={(event) => setMapping({ ...mapping, taxpayerTinCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select supplier TIN column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-700">
+                    FDN column
+                    <select value={mapping.ifmisFdnCol || ''} onChange={(event) => setMapping({ ...mapping, ifmisFdnCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select FDN column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-medium text-slate-700">
+                    FDN amount column (VAT-inclusive)
+                    <select value={mapping.ifmisFdnAmountCol || ''} onChange={(event) => setMapping({ ...mapping, ifmisFdnAmountCol: event.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="">Select FDN amount column</option>
+                      {activeSheet.headers.map((header, index) => <option key={header + index} value={header}>{header}</option>)}
+                    </select>
+                  </label>
+                </div>
               )}
               {mapping && activeSheet && selectedSourceType === 'efris_sales' && (
                 <div className="grid gap-3 md:grid-cols-3">
