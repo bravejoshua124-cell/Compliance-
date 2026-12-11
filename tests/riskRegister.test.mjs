@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTaxRiskRegister } from '../src/engine/riskRegisterEngine.ts';
+import { areComparableFullYearPeriods } from '../src/engine/riskAndValidationEngine.ts';
 
 const risk = {
   id: 'risk-debtors', severity: 'Medium', category: 'Working Capital & Receivables',
@@ -36,4 +37,24 @@ test('risk register reflects officer review and does not invent evidence values'
   assert.equal(reviewed.evidenceValue, null);
   assert.equal(reviewed.officerConclusion, 'Pending');
   assert.deepEqual(reviewed.evidenceReferences, []);
+});
+
+test('year-on-year trend analysis requires complete, comparable accounting periods', () => {
+  const period = (periodFrom, periodTo) => ({ metadata: { periodFrom, periodTo } });
+  assert.equal(areComparableFullYearPeriods(
+    period('01/07/2023', '30/06/2024'),
+    period('01/07/2024', '30/06/2025'),
+  ), true);
+  assert.equal(areComparableFullYearPeriods(
+    period('01/07/2023', '30/06/2024'),
+    period('01/01/2025', '30/06/2025'),
+  ), false);
+  assert.equal(areComparableFullYearPeriods(
+    period('01/07/2023', '30/06/2024'),
+    period('01/07/2024', '31/03/2025'),
+  ), false);
+  assert.equal(areComparableFullYearPeriods(
+    period('invalid', '30/06/2024'),
+    period('01/07/2024', '30/06/2025'),
+  ), false);
 });
