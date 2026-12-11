@@ -144,8 +144,8 @@ export function buildIfmisBuyerYearComparison(records: ExternalSummaryRecord[]):
     const availability = sourceYears.get(item.financialYear);
     const ifmisUploaded = availability?.ifmis ?? false;
     const efrisUploaded = availability?.efris ?? false;
-    const ifmisComplete = ifmisUploaded && !availability?.ifmisIncomplete && availability.ifmisUploads === 1 && !item.ifmisMissingAmount;
-    const efrisComplete = efrisUploaded && !availability?.efrisIncomplete && availability.efrisUploads === 1 && !item.efrisMissingAmount;
+    const ifmisComplete = ifmisUploaded && !availability?.ifmisIncomplete && availability?.ifmisUploads === 1 && !item.ifmisMissingAmount;
+    const efrisComplete = efrisUploaded && !availability?.efrisIncomplete && availability?.efrisUploads === 1 && !item.efrisMissingAmount;
     const ifmisAmount = ifmisComplete && item.currency === 'UGX' ? (item.ifmisHasRows ? item.ifmisTotal : 0) : null;
     const efrisAmount = efrisComplete ? (item.efrisHasRows ? item.efrisTotal : 0) : null;
     const comparable = ifmisAmount !== null && efrisAmount !== null && item.currency === 'UGX';
