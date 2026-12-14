@@ -8,7 +8,7 @@ interface SourceTraceDrawerProps {
   onClose: () => void;
   field: ExtractedField | null;
   financialYear: string;
-  onApplyOverride: (fieldKey: string, value: number | null, note: string) => void;
+  onApplyOverride: (fieldKey: string, value: number | null, note: string, status?: 'entered' | 'confirmed_unavailable') => void;
 }
 
 export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
@@ -20,6 +20,7 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
 }) => {
   const [valInput, setValInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const [confirmedUnavailable, setConfirmedUnavailable] = useState(false);
 
   useEffect(() => {
     if (field) {
@@ -31,6 +32,7 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
           : '';
       setValInput(current);
       setNoteInput(field.manualOverrideNote || '');
+      setConfirmedUnavailable(field.manualEntryStatus === 'confirmed_unavailable');
     }
   }, [field]);
 
@@ -41,8 +43,13 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = valInput.trim().replace(/,/g, '');
+    if (confirmedUnavailable) {
+      onApplyOverride(field.key, null, noteInput.trim() || 'Officer confirmed information unavailable after review', 'confirmed_unavailable');
+      onClose();
+      return;
+    }
     if (trimmed === '') {
-      onApplyOverride(field.key, null, noteInput.trim());
+      onApplyOverride(field.key, null, noteInput.trim(), confirmedUnavailable ? 'confirmed_unavailable' : 'entered');
       onClose();
       return;
     }
@@ -51,7 +58,8 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
       onApplyOverride(
         field.key,
         num,
-        noteInput.trim() || 'Manual officer verification override'
+        noteInput.trim() || 'Manual officer verification override',
+        'entered'
       );
       onClose();
     }
@@ -118,11 +126,10 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
           <form onSubmit={handleSave} className="space-y-4">
             <div>
               <h4 className="text-sm font-semibold text-slate-900">
-                Manual Verification Override
+                Manual Data Completion / Verification
               </h4>
               <p className="mt-1 text-xs text-slate-500">
-                Applying an override updates analysis and exports while preserving the original
-                extracted HTML value in the audit trail.
+                Enter the verified amount where source extraction is missing or incomplete, or record that the item was reviewed and is genuinely unavailable. The original extracted value is preserved.
               </p>
             </div>
 
@@ -138,6 +145,19 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
                 className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-mono-num text-slate-900 focus:border-slate-900 focus:outline-none"
               />
             </div>
+
+            <label className="flex items-start gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={confirmedUnavailable}
+                onChange={(e) => setConfirmedUnavailable(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300"
+              />
+              <span>
+                I have reviewed this item and confirmed that the information is unavailable.
+                This records the review status; it does not create a zero value.
+              </span>
+            </label>
 
             <div>
               <label className="block text-xs font-medium text-slate-700">

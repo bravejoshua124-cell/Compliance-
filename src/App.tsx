@@ -28,6 +28,7 @@ import type {
   ExcelExportOptions,
   ExternalSummaryRecord,
   ExtractedField,
+  ManualStatementEntry,
   OpeningClosingNoteState,
   ParsedReturn,
   ReturnMetadata,
@@ -281,7 +282,8 @@ export default function App() {
   const handleApplyFieldOverride = (
     fieldKey: string,
     value: number | null,
-    note: string
+    note: string,
+    status: 'entered' | 'confirmed_unavailable' = 'entered'
   ) => {
     if (!activeWorkspace || !inspected) return;
     setWorkspaces((prev) =>
@@ -291,7 +293,9 @@ export default function App() {
         inspected.returnId,
         fieldKey,
         value,
-        note
+        note,
+        { label: inspected.field.label, section: inspected.field.section, subsection: inspected.field.subsection },
+        status
       )
     );
     appendLogs([
@@ -381,6 +385,27 @@ export default function App() {
         )
       )
     );
+  };
+
+  const handleSaveManualStatementEntry = (entry: Omit<ManualStatementEntry, 'id' | 'updatedAt'>) => {
+    if (!activeWorkspace) return;
+    const saved: ManualStatementEntry = {
+      ...entry,
+      id: `manual_${entry.statementType.replace(/\s+/g, '_')}_${entry.financialYear}_${entry.itemKey}`,
+      updatedAt: new Date().toISOString(),
+    };
+    setWorkspaces((prev) => prev.map((ws) => {
+      if (ws.id !== activeWorkspace.id) return ws;
+      const existing = (ws.manualStatementEntries || []).filter((item) => !(item.statementType === saved.statementType && item.financialYear === saved.financialYear && item.itemKey === saved.itemKey));
+      return { ...ws, manualStatementEntries: [...existing, saved] };
+    }));
+    appendLogs([createAuditEntry(
+      'correction',
+      activeWorkspace.tin,
+      activeWorkspace.name,
+      `${saved.status === 'confirmed_unavailable' ? 'Confirmed unavailable' : 'Manually entered'} ${saved.statementType} item "${saved.itemLabel}" for FY ${saved.financialYear}. ${saved.note}`,
+      { financialYear: saved.financialYear, details: saved.sourceReference }
+    )]);
   };
 
   const handleDeleteExternalRecord = (recordId: string) => {
@@ -713,6 +738,8 @@ export default function App() {
               statements={cashFlowStatements}
               sortedReturns={sortedReturns}
               displayMode={displayMode}
+              manualEntries={activeWorkspace?.manualStatementEntries || []}
+              onSaveManualEntry={handleSaveManualStatementEntry}
             />
           )}
 
@@ -720,6 +747,8 @@ export default function App() {
             <ChangesInEquityView
               equityYears={changesInEquity}
               sortedReturns={sortedReturns}
+              manualEntries={activeWorkspace?.manualStatementEntries || []}
+              onSaveManualEntry={handleSaveManualStatementEntry}
             />
           )}
 

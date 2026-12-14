@@ -17,6 +17,7 @@ export function getEffectiveFieldValue(field: ExtractedField | undefined): numbe
 
 export function getEffectiveFieldStatus(field: ExtractedField | undefined): FieldStatus {
   if (!field) return 'not_extracted';
+  if (field.manualEntryStatus === 'confirmed_unavailable') return 'section_unavailable';
   if (field.manualOverride !== undefined && field.manualOverride !== null) {
     return field.manualOverride === 0 ? 'zero' : 'reported';
   }

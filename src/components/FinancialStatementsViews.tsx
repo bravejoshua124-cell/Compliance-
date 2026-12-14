@@ -15,6 +15,7 @@ import type {
   OpeningClosingCheck,
   OpeningClosingNoteState,
   ParsedReturn,
+  ManualStatementEntry,
 } from '../types/ura';
 import { formatUgx } from '../engine/comparativeEngine';
 import {
@@ -23,6 +24,7 @@ import {
   type StandardCheckStatus,
 } from '../engine/financialStatementsEngine';
 import { getPeriodDurationDays } from '../engine/riskAndValidationEngine';
+import { ManualStatementEntryControl } from './ManualStatementEntryControl';
 
 function formatAccountingUgx(val: number | null): string {
   if (val === null) return 'Not available';
@@ -51,12 +53,16 @@ interface CashFlowStatementViewProps {
   statements: CashFlowStatement[];
   sortedReturns?: ParsedReturn[];
   displayMode?: DisplayMode;
+  manualEntries?: ManualStatementEntry[];
+  onSaveManualEntry?: (entry: Omit<ManualStatementEntry, 'id' | 'updatedAt'>) => void;
 }
 
 export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
   statements,
   sortedReturns,
   displayMode = 'clean',
+  manualEntries = [],
+  onSaveManualEntry,
 }) => {
   const pivotedRows = useMemo(() => buildPivotedCashFlowRows(statements), [statements]);
 
@@ -205,31 +211,33 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                     </td>
                     {statements.map((stmt) => {
                       const cell = row.cellsByReturnId[stmt.returnId];
+                      const manual = manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === stmt.financialYear && entry.itemKey === row.canonicalId);
+                      const amount = manual ? manual.value : cell?.amount ?? null;
                       return (
-                        <td
-                          key={stmt.returnId}
-                          className="px-3 py-2 text-right font-mono-num whitespace-nowrap"
-                        >
-                          {cell && cell.amount !== null ? (
-                            showTechnicalNotes ? (
-                              formatAccountingUgx(cell.amount)
-                            ) : (
-                              <div>
-                                <div>{formatAccountingUgx(cell.amount)}</div>
-                                {cell.basis === 'Estimated' && (
-                                  <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est.</div>
-                                )}
-                                {cell.basis === 'Calculated' && (
-                                  <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div>
-                                )}
-                              </div>
-                            )
-                          ) : cell ? (
-                            <span className="font-sans text-[11px] italic text-amber-700">
-                              {cell.basis === 'Requires supporting information' ? 'Review required' : cell.basis}
-                            </span>
+                        <td key={stmt.returnId} className="px-3 py-2 text-right font-mono-num whitespace-nowrap">
+                          {manual?.status === 'confirmed_unavailable' ? (
+                            <span className="font-sans text-[11px] italic text-slate-500">Officer reviewed — unavailable</span>
+                          ) : amount !== null ? (
+                            <div>
+                              <div>{formatAccountingUgx(amount)}</div>
+                              {manual ? <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div> : !showTechnicalNotes && cell?.basis === 'Estimated' ? <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est.</div> : !showTechnicalNotes && cell?.basis === 'Calculated' ? <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div> : null}
+                            </div>
                           ) : (
-                            <span className="font-sans text-[11px] text-slate-400">N/A</span>
+                            <span className="font-sans text-[11px] italic text-amber-700">
+                              {cell?.basis === 'Requires supporting information' ? 'Review required' : cell?.basis || 'Not available'}
+                            </span>
+                          )}
+                          {onSaveManualEntry && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
+                            <div className="flex justify-end">
+                              <ManualStatementEntryControl
+                                statementType="Cash Flow"
+                                financialYear={stmt.financialYear}
+                                itemKey={row.canonicalId}
+                                itemLabel={row.label}
+                                existing={manual}
+                                onSave={onSaveManualEntry}
+                              />
+                            </div>
                           )}
                         </td>
                       );
@@ -257,11 +265,15 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
 interface ChangesInEquityViewProps {
   equityYears: ChangesInEquityYear[];
   sortedReturns?: ParsedReturn[];
+  manualEntries?: ManualStatementEntry[];
+  onSaveManualEntry?: (entry: Omit<ManualStatementEntry, 'id' | 'updatedAt'>) => void;
 }
 
 export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
   equityYears,
   sortedReturns,
+  manualEntries = [],
+  onSaveManualEntry,
 }) => {
   const [viewMode, setViewMode] = useState<'comparative' | 'detailed'>('comparative');
 
@@ -498,18 +510,32 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                         {row.label}
                       </td>
                       {equityYears.map((eq) => {
-                        const val = row.get(eq);
+                        const itemKey = `${grp.component}:${row.label}`;
+                        const manual = manualEntries.find((entry) => entry.statementType === 'Changes in Equity' && entry.financialYear === eq.financialYear && entry.itemKey === itemKey);
+                        const val = manual ? manual.value : row.get(eq);
                         return (
-                          <td
-                            key={eq.returnId}
-                            className="px-3 py-2 text-right font-mono-num whitespace-nowrap"
-                          >
-                            {val !== null ? (
-                              formatAccountingUgx(val)
+                          <td key={eq.returnId} className="px-3 py-2 text-right font-mono-num whitespace-nowrap">
+                            {manual?.status === 'confirmed_unavailable' ? (
+                              <span className="font-sans text-[11px] italic text-slate-500">Officer reviewed — unavailable</span>
+                            ) : val !== null ? (
+                              <div>
+                                <div>{formatAccountingUgx(val)}</div>
+                                {manual && <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div>}
+                              </div>
                             ) : (
-                              <span className="font-sans text-[11px] italic text-amber-700">
-                                {row.fallback || 'Not available'}
-                              </span>
+                              <span className="font-sans text-[11px] italic text-amber-700">{row.fallback || 'Not available'}</span>
+                            )}
+                            {onSaveManualEntry && (val === null || Boolean(manual)) && (
+                              <div className="flex justify-end">
+                                <ManualStatementEntryControl
+                                  statementType="Changes in Equity"
+                                  financialYear={eq.financialYear}
+                                  itemKey={itemKey}
+                                  itemLabel={row.label}
+                                  existing={manual}
+                                  onSave={onSaveManualEntry}
+                                />
+                              </div>
                             )}
                           </td>
                         );
