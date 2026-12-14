@@ -432,8 +432,8 @@ function findDescriptorElement(doc: Document, descriptor: FieldDescriptor): Elem
 
   const expectedLabels = new Set([
     normalizeFieldLabel(descriptor.label),
-    normalizeFieldLabel(descriptor.label.replace(/^(add|less):\\s*/i, '')),
-    normalizeFieldLabel(descriptor.label.replace(/\\s*\\([^)]*\\)\\s*/g, ' ')),
+    normalizeFieldLabel(descriptor.label.replace(/^(add|less):\s*/i, '')),
+    normalizeFieldLabel(descriptor.label.replace(/\s*\\([^)]*\\)\s*/g, ' ')),
   ]);
   const candidates: Element[] = [];
   for (const row of Array.from(doc.querySelectorAll('tr'))) {
