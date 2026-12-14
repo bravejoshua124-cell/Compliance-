@@ -48,6 +48,11 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
   const [draftDocuments, setDraftDocuments] = useState('');
   const [draftTaxpayerExplanation, setDraftTaxpayerExplanation] = useState('');
   const [draftConclusion, setDraftConclusion] = useState('');
+  const [draftManualLabel, setDraftManualLabel] = useState('');
+  const [draftManualValue, setDraftManualValue] = useState('');
+  const [draftManualSource, setDraftManualSource] = useState('');
+  const [draftManualNote, setDraftManualNote] = useState('');
+  const [draftManualUnavailable, setDraftManualUnavailable] = useState(false);
 
   const filtered = useMemo(() => {
     return risks.filter((r) => {
@@ -75,6 +80,11 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
     setDraftDocuments(existing?.documentsRequested || '');
     setDraftTaxpayerExplanation(existing?.taxpayerExplanation || '');
     setDraftConclusion(existing?.officerConclusion || '');
+    setDraftManualLabel(existing?.manualEntryLabel || '');
+    setDraftManualValue(existing?.manualEntryValue === null || existing?.manualEntryValue === undefined ? '' : String(existing.manualEntryValue));
+    setDraftManualSource(existing?.manualEntrySourceReference || '');
+    setDraftManualNote(existing?.manualEntryNote || '');
+    setDraftManualUnavailable(existing?.manualEntryStatus === 'confirmed_unavailable');
   };
 
   return (
@@ -202,6 +212,7 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
                       {rev.taxpayerExplanation ? `| Taxpayer response: ${rev.taxpayerExplanation}` : ''}
                       {rev.officerConclusion ? `| Officer conclusion: ${rev.officerConclusion}` : ''}
                       {rev.actionTaken ? `| Action: ${rev.actionTaken}` : ''}
+                      {rev.manualEntryLabel ? `| Manual entry: ${rev.manualEntryLabel} — ${rev.manualEntryStatus === 'confirmed_unavailable' ? 'Confirmed unavailable' : (rev.manualEntryValue === null || rev.manualEntryValue === undefined ? 'Value not entered' : `UGX ${formatUgx(rev.manualEntryValue)}`)}` : ''}
                     </span>
                   ) : (
                     <span className="text-slate-400">No officer review notes recorded yet.</span>
@@ -220,6 +231,11 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
                         documentsRequested: rev?.documentsRequested || '',
                         taxpayerExplanation: rev?.taxpayerExplanation || '',
                         officerConclusion: rev?.officerConclusion || '',
+                        manualEntryLabel: rev?.manualEntryLabel,
+                        manualEntryValue: rev?.manualEntryValue,
+                        manualEntryStatus: rev?.manualEntryStatus,
+                        manualEntrySourceReference: rev?.manualEntrySourceReference,
+                        manualEntryNote: rev?.manualEntryNote,
                         reviewedAt: new Date().toISOString(),
                       })
                     }
@@ -265,6 +281,30 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
                       <textarea rows={2} value={draftAction} onChange={(e) => setDraftAction(e.target.value)} placeholder="Record the action taken, referral or proposed follow-up." className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
                     </div>
                   </div>
+                  <div className="border border-slate-200 bg-white p-3 space-y-3">
+                    <div>
+                      <h5 className="text-xs font-semibold text-slate-900">Manual data completion</h5>
+                      <p className="mt-1 text-[11px] text-slate-500">Use this when the examination information or supporting figure is missing, incomplete or requires manual verification. The entry is identified as officer-provided and does not overwrite the imported source.</p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <label className="block text-xs font-medium text-slate-700">Data item / figure description
+                        <input value={draftManualLabel} onChange={(e) => setDraftManualLabel(e.target.value)} placeholder="e.g. Verified sales per sales ledger" className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
+                      </label>
+                      {!draftManualUnavailable && <label className="block text-xs font-medium text-slate-700">Verified amount (UGX)
+                        <input value={draftManualValue} onChange={(e) => setDraftManualValue(e.target.value)} inputMode="decimal" placeholder="Enter verified amount" className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono-num" />
+                      </label>}
+                      <label className="block text-xs font-medium text-slate-700">Source / document reference
+                        <input value={draftManualSource} onChange={(e) => setDraftManualSource(e.target.value)} placeholder="Ledger, invoice schedule, bank statement, etc." className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
+                      </label>
+                      <label className="block text-xs font-medium text-slate-700">Officer basis / note
+                        <textarea rows={2} value={draftManualNote} onChange={(e) => setDraftManualNote(e.target.value)} placeholder="Explain how the value was verified or why it is unavailable." className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs" />
+                      </label>
+                    </div>
+                    <label className="flex items-start gap-2 text-xs text-slate-700">
+                      <input type="checkbox" checked={draftManualUnavailable} onChange={(e) => setDraftManualUnavailable(e.target.checked)} className="mt-0.5 h-3.5 w-3.5" />
+                      <span>Reviewed and confirmed unavailable. This records the review outcome and does not substitute zero.</span>
+                    </label>
+                  </div>
                   <div className="flex justify-end">
                     <button type="button" onClick={() => {
                       onSaveReview({
@@ -275,6 +315,11 @@ export const RiskAnalysisView: React.FC<RiskAnalysisViewProps> = ({
                         documentsRequested: draftDocuments.trim(),
                         taxpayerExplanation: draftTaxpayerExplanation.trim(),
                         officerConclusion: draftConclusion.trim(),
+                        manualEntryLabel: draftManualLabel.trim() || undefined,
+                        manualEntryValue: draftManualUnavailable ? null : (draftManualValue.trim() === '' ? undefined : Number(draftManualValue.replace(/,/g, ''))),
+                        manualEntryStatus: draftManualUnavailable ? 'confirmed_unavailable' : (draftManualValue.trim() !== '' ? 'entered' : undefined),
+                        manualEntrySourceReference: draftManualSource.trim() || undefined,
+                        manualEntryNote: draftManualNote.trim() || undefined,
                         reviewedAt: new Date().toISOString(),
                       });
                       setEditingId(null);
