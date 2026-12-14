@@ -92,7 +92,7 @@ export const ExaminationReadinessPanel: React.FC<Props> = ({ workspace, onSave }
                   <select aria-label={`${item.label} status`} value={profile.checklist[item.id]?.status || 'not_assessed'} onChange={(e) => updateItem(item.id, { status: e.target.value as ReadinessItemStatus })} className="w-full rounded border border-slate-300 bg-white px-2.5 py-2 text-xs">
                     {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
-                  <input aria-label={`${item.label} note`} value={profile.checklist[item.id]?.note || ''} onChange={(e) => updateItem(item.id, { note: e.target.value })} placeholder="Source reference / reason / limitation" className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-[11px]" />
+                  <input aria-label={`${item.label} note`} value={profile.checklist[item.id]?.note || ''} onChange={(e) => updateItem(item.id, { note: e.target.value })} placeholder="Required: source reference, N/A reason or unavailability basis" className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-[11px]" />
                 </div>
               </div>
             ))}
@@ -102,6 +102,7 @@ export const ExaminationReadinessPanel: React.FC<Props> = ({ workspace, onSave }
           <textarea value={profile.officerNotes} onChange={(e) => setProfile((p) => ({ ...p, officerNotes: e.target.value }))} rows={2} className="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="Record how commencement, registration and return history were verified." />
         </label>
         {readiness.missingProfileDetails.length > 0 && <p className="text-xs text-rose-700">Required profile details outstanding: {readiness.missingProfileDetails.join(', ')}.</p>}
+        {readiness.missingEvidenceNotes.length > 0 && <p className="text-xs text-rose-700">Add a source reference or reason for: {readiness.missingEvidenceNotes.join('; ')}.</p>}
         <div className="flex justify-end"><button type="button" onClick={() => onSave(profile)} className="rounded bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">Save examination profile</button></div>
       </div>
     </section>
