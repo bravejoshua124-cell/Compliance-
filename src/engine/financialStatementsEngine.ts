@@ -1045,7 +1045,7 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     const prevCloseOtherRes = prev ? deriveOtherReserves(pv) : null;
     const openOtherRes: number | null = prev ? prevCloseOtherRes : null;
     const otherResMov: number | null =
-      prev && prevCloseOtherRes !== null
+      prev && prevCloseOtherRes !== null && repCloseOtherRes !== null
         ? Number((repCloseOtherRes - prevCloseOtherRes).toFixed(2))
         : null;
 
@@ -1065,7 +1065,7 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
 
     const priorPeriodAdjustments: number | null = null; // Not separately disclosed in URA HTML
     const calcCloseRe =
-      openingRe !== null && profitForYear !== null
+      openingRe !== null && profitForYear !== null && dividendsDeclared !== null
         ? Number((openingRe + profitForYear - dividendsDeclared).toFixed(2))
         : null;
 
