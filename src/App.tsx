@@ -351,6 +351,9 @@ export default function App() {
           review.taxpayerExplanation ? `Taxpayer response: ${review.taxpayerExplanation}` : '',
           review.officerConclusion ? `Conclusion: ${review.officerConclusion}` : '',
           review.actionTaken ? `Action: ${review.actionTaken}` : '',
+          review.manualEntryLabel ? `Manual examination entry: ${review.manualEntryLabel} — ${review.manualEntryStatus === 'confirmed_unavailable' ? 'confirmed unavailable' : (review.manualEntryValue === null || review.manualEntryValue === undefined ? 'value not entered' : `UGX ${review.manualEntryValue}`)}` : '',
+          review.manualEntrySourceReference ? `Source: ${review.manualEntrySourceReference}` : '',
+          review.manualEntryNote ? `Manual entry basis: ${review.manualEntryNote}` : '',
         ].filter(Boolean).join(' | ')}`
       ),
     ]);
