@@ -496,6 +496,29 @@ export interface ManualStatementEntry {
   updatedAt: string;
 }
 
+export type ReturnHistoryClassification = 'first_return_ever' | 'first_return_available' | 'continuing';
+
+export type ReadinessItemStatus =
+  | 'not_assessed'
+  | 'available'
+  | 'manual_entry_required'
+  | 'not_applicable'
+  | 'confirmed_unavailable';
+
+export interface ExaminationReadinessItem {
+  status: ReadinessItemStatus;
+  note: string;
+}
+
+export interface TaxpayerExaminationProfile {
+  returnHistory: ReturnHistoryClassification | '';
+  businessCommencementDate: string;
+  taxRegistrationDate: string;
+  registeredObligations: string;
+  officerNotes: string;
+  checklist: Record<string, ExaminationReadinessItem>;
+}
+
 export interface TaxpayerWorkspace {
   id: string;
   tin: string;
@@ -507,6 +530,7 @@ export interface TaxpayerWorkspace {
   continuityNotes?: Record<string, OpeningClosingNoteState>;
   externalRecords?: ExternalSummaryRecord[];
   manualStatementEntries?: ManualStatementEntry[];
+  examinationProfile?: TaxpayerExaminationProfile;
 }
 
 export type AppView =
