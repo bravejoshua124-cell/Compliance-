@@ -149,6 +149,30 @@ export const ComparativeStatementView: React.FC<ComparativeStatementViewProps> =
         </div>
       </div>
 
+      {sortedReturns.some((ret) => ret.extractionWarnings.length > 0 || ret.orderedFields.some((field) => field.status === 'not_extracted' || field.status === 'blank' || (field.subsection.toLowerCase().includes('additional') && field.value !== null))) && (
+        <details className="border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <summary className="cursor-pointer font-semibold">Extraction quality review — check missing and unmapped source values</summary>
+          <div className="mt-3 space-y-3">
+            {sortedReturns.map((ret) => {
+              const missing = ret.orderedFields.filter((field) => field.status === 'not_extracted');
+              const blank = ret.orderedFields.filter((field) => field.status === 'blank');
+              const additional = ret.orderedFields.filter((field) => field.subsection.toLowerCase().includes('additional') && field.value !== null);
+              if (missing.length === 0 && blank.length === 0 && additional.length === 0 && ret.extractionWarnings.length === 0) return null;
+              return (
+                <div key={ret.id} className="border-t border-amber-200 pt-2 first:border-0 first:pt-0">
+                  <div className="font-semibold">{ret.metadata.financialYear} · {ret.fileName}</div>
+                  <div className="mt-1">Not matched to source: {missing.length} · Found but blank: {blank.length} · Additional extracted fields needing mapping review: {additional.length}</div>
+                  {ret.extractionWarnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}
+                  {additional.length > 0 && <p className="mt-1"><strong>Additional values:</strong> {additional.slice(0, 8).map((field) => `${field.label} [${field.sourceId}]`).join('; ')}</p>}
+                  {missing.length > 0 && <p className="mt-1"><strong>Unmatched fields:</strong> {missing.slice(0, 8).map((field) => field.label).join('; ')}{missing.length > 8 ? '; …' : ''}</p>}
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-3 border-t border-amber-200 pt-2">Open Source Trace for an individual line to inspect its original source identifier and raw value. Do not enter zero where the source value is missing or blank.</p>
+        </details>
+      )}
+
       <div className="overflow-x-auto border border-slate-200 bg-white">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
