@@ -866,8 +866,8 @@ export function parseUraHtmlString(
     fields[desc.key] = extracted;
     orderedFields.push(extracted);
     desc.ids.forEach((id) => capturedIds.add(id));
-    if (el?.id) capturedIds.add(el.id);
-    if (el?.name) capturedIds.add(el.name);
+    if (el?.getAttribute('id')) capturedIds.add(el.getAttribute('id') || '');
+    if (el?.getAttribute('name')) capturedIds.add(el.getAttribute('name') || '');
   }
 
   // Dynamic discover additional text inputs not in catalog (resilience for variant URA forms)
