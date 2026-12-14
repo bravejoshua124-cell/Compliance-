@@ -11,7 +11,7 @@ interface Props {
   onInspectItPurchases: (field: import('../types/ura').ExtractedField, financialYear: string, returnId: string) => void;
 }
 
-type AmountState = { amount: number | null; duplicate: boolean; incomplete: boolean; missing: boolean };
+type AmountState = { amount: number | null; duplicate: boolean; incomplete: boolean; missing: boolean; reviewedUnavailable: boolean };
 
 export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturns, externalRecords, onNavigate, onAddExternalRecords, onInspectItPurchases }) => {
   const [manualTarget, setManualTarget] = useState<{ source: 'efris_purchases' | 'vat_return'; financialYear: string } | null>(null);
@@ -21,6 +21,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
   const [creditMemoIncome, setCreditMemoIncome] = useState('');
   const [vatPurchases, setVatPurchases] = useState('');
   const [manualNote, setManualNote] = useState('');
+  const [manualConfirmedUnavailable, setManualConfirmedUnavailable] = useState(false);
   const [manualSource, setManualSource] = useState('');
   const years = useMemo(() => Array.from(new Set([
     ...sortedReturns.map((ret) => ret.metadata.financialYear),
@@ -39,7 +40,8 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
   const getEvidence = (source: 'efris_purchases' | 'vat_return', fy: string): AmountState => {
     const rows = externalRecords.filter((record) => record.sourceType === source && record.financialYear === fy);
     const amount = source === 'vat_return' ? rows[0]?.purchasesAmount : rows[0]?.purchasesAmount;
-    return { amount: rows.length === 1 && typeof amount === 'number' ? amount : null, duplicate: rows.length > 1, incomplete: rows.length === 1 && amount === null, missing: rows.length === 0 };
+    const reviewedUnavailable = rows.length === 1 && rows[0].manualReviewStatus === 'confirmed_unavailable';
+    return { amount: rows.length === 1 && typeof amount === 'number' ? amount : null, duplicate: rows.length > 1, incomplete: rows.length === 1 && amount === null && !reviewedUnavailable, missing: rows.length === 0, reviewedUnavailable };
   };
   const openManualEntry = (source: 'efris_purchases' | 'vat_return', financialYear: string) => {
     setManualTarget({ source, financialYear });
@@ -50,6 +52,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     setVatPurchases('');
     setManualNote('');
     setManualSource('');
+    setManualConfirmedUnavailable(false);
   };
   const saveManualEvidence = (event: React.FormEvent) => {
     event.preventDefault();
@@ -58,9 +61,9 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
       const value = Number(raw.replace(/,/g, '').trim());
       return Number.isFinite(value) && raw.trim() !== '' ? value : null;
     };
-    let purchasesAmount: number | null;
+    let purchasesAmount: number | null = null;
     let purchaseBreakdown: ExternalSummaryRecord['purchaseBreakdown'];
-    if (manualTarget.source === 'efris_purchases') {
+    if (!manualConfirmedUnavailable && manualTarget.source === 'efris_purchases') {
       const invoices = parseAmount(invoicePurchases);
       const discountValue = parseAmount(discounts);
       const creditNoteValue = parseAmount(creditNotes);
@@ -68,7 +71,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
       if (invoices === null || discountValue === null || creditNoteValue === null || memoValue === null || invoices < 0 || discountValue < 0 || creditNoteValue < 0 || memoValue < 0) return;
       purchasesAmount = Number((invoices - discountValue - creditNoteValue).toFixed(2));
       purchaseBreakdown = { invoicePurchases: invoices, discounts: discountValue, creditNotes: creditNoteValue, creditMemoIncome: memoValue };
-    } else {
+    } else if (!manualConfirmedUnavailable) {
       purchasesAmount = parseAmount(vatPurchases);
       if (purchasesAmount === null || purchasesAmount < 0) return;
     }
@@ -79,19 +82,21 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
       fileName: 'Officer manual entry',
       uploadedAt: new Date().toISOString(),
       entryMode: 'manual_entry',
+      manualReviewStatus: manualConfirmedUnavailable ? 'confirmed_unavailable' : 'entered',
       salesAmount: null,
       purchasesAmount,
       purchaseBreakdown,
       taxAmount: null,
       recordCount: 0,
       periodCoverage: 'Officer-entered annual summary',
-      notes: [manualNote.trim(), manualSource.trim() ? `Source: ${manualSource.trim()}` : '', 'Manual officer entry; verify against supporting records.'].filter(Boolean).join(' | '),
+      notes: [manualNote.trim(), manualSource.trim() ? `Source: ${manualSource.trim()}` : '', manualConfirmedUnavailable ? 'Officer confirmed information unavailable after review.' : 'Manual officer entry; verify against supporting records.'].filter(Boolean).join(' | '),
     };
     onAddExternalRecords([record]);
     setManualTarget(null);
   };
 \n  const cell = (state: AmountState) => state.duplicate
     ? <span className="font-semibold text-amber-800">Multiple uploads</span>
+    : state.reviewedUnavailable ? <span className="text-slate-500">Officer reviewed — unavailable</span>
     : state.incomplete ? <span className="font-semibold text-amber-800">Incomplete</span>
     : state.amount === null ? <span className="text-slate-400">Not uploaded</span>
     : <span className="tabular-nums">{formatUgx(state.amount)}</span>;
@@ -128,7 +133,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
       <div className="overflow-x-auto"><table className="min-w-full border-collapse text-xs">
         <thead className="bg-slate-50"><tr><th className="sticky left-0 min-w-52 border-b border-r border-slate-200 bg-slate-50 px-3 py-3 text-left font-semibold text-slate-700">Comparison measure</th>{years.map((fy) => <th key={fy} className="min-w-40 border-b border-slate-200 px-3 py-3 text-right font-semibold text-slate-800">FY {fy}</th>)}</tr></thead>
         <tbody>
-          <tr className="border-b border-slate-100 bg-blue-50/40"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/40 px-3 py-3 text-left font-semibold text-slate-800">EFRIS purchases (evidence base)</th>{years.map((fy) => { const state = getEvidence('efris_purchases', fy); return <td key={fy} className="px-3 py-3 text-right">{cell(state)}{!state.duplicate && (state.missing || state.incomplete) && <div className="flex justify-end"><button type="button" onClick={() => openManualEntry('efris_purchases', fy)} className="mt-1 rounded border border-slate-300 px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50">Enter manually</button></div>}</td>; })}</tr>
+          <tr className="border-b border-slate-100 bg-blue-50/40"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/40 px-3 py-3 text-left font-semibold text-slate-800">EFRIS purchases (evidence base)</th>{years.map((fy) => { const state = getEvidence('efris_purchases', fy); return <td key={fy} className="px-3 py-3 text-right">{cell(state)}{!state.duplicate && (state.missing || state.incomplete || state.reviewedUnavailable) && <div className="flex justify-end"><button type="button" onClick={() => openManualEntry('efris_purchases', fy)} className="mt-1 rounded border border-slate-300 px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-50">Enter manually</button></div>}</td>; })}</tr>
           <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">EFRIS purchase invoices (before adjustments)</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.invoicePurchases) : <span className="text-slate-400">—</span>}</td>; })}</tr>
           <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">Less: Discounts</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.discounts) : <span className="text-slate-400">—</span>}</td>; })}</tr>
           <tr className="border-b border-slate-100 bg-blue-50/20"><th className="sticky left-0 border-r border-slate-100 bg-blue-50/20 px-3 py-2 pl-6 text-left font-normal text-slate-600">Less: Credit notes</th>{years.map((fy) => { const b = getEfrisPurchaseBreakdown(fy); return <td key={fy} className="px-3 py-2 text-right tabular-nums">{b ? formatUgx(b.creditNotes) : <span className="text-slate-400">—</span>}</td>; })}</tr>
@@ -166,7 +171,11 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
             </div>
             <button type="button" onClick={() => setManualTarget(null)} className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-600">Close</button>
           </div>
-          {manualTarget.source === 'efris_purchases' ? (
+          <label className="flex items-start gap-2 text-xs text-slate-700">
+            <input type="checkbox" checked={manualConfirmedUnavailable} onChange={(e) => setManualConfirmedUnavailable(e.target.checked)} className="mt-0.5 h-3.5 w-3.5" />
+            <span>Reviewed and confirmed that the source information is unavailable. This records the review outcome without treating the amount as zero.</span>
+          </label>
+          {!manualConfirmedUnavailable && manualTarget.source === 'efris_purchases' ? (
             <>
               <label className="block text-xs font-medium text-slate-700">Purchase invoices before adjustments (UGX)<input required min="0" type="number" step="0.01" value={invoicePurchases} onChange={(e) => setInvoicePurchases(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
               <label className="block text-xs font-medium text-slate-700">Less: Discounts (UGX)<input required min="0" type="number" step="0.01" value={discounts} onChange={(e) => setDiscounts(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
@@ -174,7 +183,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
               <label className="block text-xs font-medium text-slate-700">Credit memos — income, excluded from purchases (UGX)<input required min="0" type="number" step="0.01" value={creditMemoIncome} onChange={(e) => setCreditMemoIncome(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
               <p className="text-xs text-slate-600">Net EFRIS purchases = invoices − discounts − credit notes. Credit memos are recorded separately as income.</p>
             </>
-          ) : (
+          ) : !manualConfirmedUnavailable ? (
             <label className="block text-xs font-medium text-slate-700">VAT purchase base — local plus imported purchases, excluding input VAT (UGX)<input required min="0" type="number" step="0.01" value={vatPurchases} onChange={(e) => setVatPurchases(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
           )}
           <label className="block text-xs font-medium text-slate-700">Source / document reference<input value={manualSource} onChange={(e) => setManualSource(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. signed ledger, VAT return, supplier schedule" /></label>
