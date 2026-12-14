@@ -43,6 +43,11 @@ export const SourceTraceDrawer: React.FC<SourceTraceDrawerProps> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = valInput.trim().replace(/,/g, '');
+    if (confirmedUnavailable) {
+      onApplyOverride(field.key, null, noteInput.trim() || 'Officer confirmed information unavailable after review', 'confirmed_unavailable');
+      onClose();
+      return;
+    }
     if (trimmed === '') {
       onApplyOverride(field.key, null, noteInput.trim(), confirmedUnavailable ? 'confirmed_unavailable' : 'entered');
       onClose();
