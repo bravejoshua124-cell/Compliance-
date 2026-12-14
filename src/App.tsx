@@ -281,7 +281,8 @@ export default function App() {
   const handleApplyFieldOverride = (
     fieldKey: string,
     value: number | null,
-    note: string
+    note: string,
+    status: 'entered' | 'confirmed_unavailable' = 'entered'
   ) => {
     if (!activeWorkspace || !inspected) return;
     setWorkspaces((prev) =>
@@ -292,7 +293,8 @@ export default function App() {
         fieldKey,
         value,
         note,
-        { label: inspected.field.label, section: inspected.field.section, subsection: inspected.field.subsection }
+        { label: inspected.field.label, section: inspected.field.section, subsection: inspected.field.subsection },
+        status
       )
     );
     appendLogs([
