@@ -11,7 +11,7 @@ interface Props {
   onInspectItPurchases: (field: import('../types/ura').ExtractedField, financialYear: string, returnId: string) => void;
 }
 
-type AmountState = { amount: number | null; duplicate: boolean; incomplete: boolean; missing: boolean; reviewedUnavailable: boolean };
+type AmountState = { amount: number | null; duplicate: boolean; incomplete: boolean; missing: boolean; reviewedUnavailable: boolean; manual: boolean };
 
 export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturns, externalRecords, onNavigate, onAddExternalRecords, onInspectItPurchases }) => {
   const [manualTarget, setManualTarget] = useState<{ source: 'efris_purchases' | 'vat_return'; financialYear: string } | null>(null);
@@ -41,7 +41,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     const rows = externalRecords.filter((record) => record.sourceType === source && record.financialYear === fy);
     const amount = source === 'vat_return' ? rows[0]?.purchasesAmount : rows[0]?.purchasesAmount;
     const reviewedUnavailable = rows.length === 1 && rows[0].manualReviewStatus === 'confirmed_unavailable';
-    return { amount: rows.length === 1 && typeof amount === 'number' ? amount : null, duplicate: rows.length > 1, incomplete: rows.length === 1 && amount === null && !reviewedUnavailable, missing: rows.length === 0, reviewedUnavailable };
+    return { amount: rows.length === 1 && typeof amount === 'number' ? amount : null, duplicate: rows.length > 1, incomplete: rows.length === 1 && amount === null && !reviewedUnavailable, missing: rows.length === 0, reviewedUnavailable, manual: rows.length === 1 && rows[0].entryMode === 'manual_entry' };
   };
   const openManualEntry = (source: 'efris_purchases' | 'vat_return', financialYear: string) => {
     setManualTarget({ source, financialYear });
@@ -99,7 +99,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     : state.reviewedUnavailable ? <span className="text-slate-500">Officer reviewed — unavailable</span>
     : state.incomplete ? <span className="font-semibold text-amber-800">Incomplete</span>
     : state.amount === null ? <span className="text-slate-400">Not uploaded</span>
-    : <span className="tabular-nums">{formatUgx(state.amount)}</span>;
+    : <span className="tabular-nums">{formatUgx(state.amount)}{state.manual && <span className="ml-1 text-[10px] font-semibold text-sky-700">Manual</span>}</span>;
   const difference = (left: AmountState, right: AmountState) => left.amount === null || right.amount === null
     ? <span className="text-slate-400">—</span>
     : <span className={'tabular-nums font-medium ' + (left.amount - right.amount < 0 ? 'text-rose-700' : 'text-slate-800')}>{formatSignedUgx(left.amount - right.amount)}</span>;
