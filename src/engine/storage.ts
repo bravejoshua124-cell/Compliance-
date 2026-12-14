@@ -186,7 +186,8 @@ export function applyFieldManualOverride(
   returnId: string,
   fieldKey: string,
   overrideValue: number | null,
-  note: string
+  note: string,
+  fieldContext?: Pick<ExtractedField, 'label' | 'section' | 'subsection'>
 ): TaxpayerWorkspace[] {
   return workspaces.map((ws) => {
     if (ws.id !== workspaceId) return ws;
@@ -195,9 +196,9 @@ export function applyFieldManualOverride(
       const target = r.fields[fieldKey];
       const baseField: ExtractedField = target || {
         key: fieldKey,
-        label: fieldKey,
-        section: 'Manual Officer Entry',
-        subsection: 'Manually completed information',
+        label: fieldContext?.label || fieldKey,
+        section: fieldContext?.section || 'Manual Officer Entry',
+        subsection: fieldContext?.subsection || 'Manually completed information',
         sourceId: 'manual_officer_entry',
         sourceName: 'Manual officer entry',
         sourceFile: 'Officer-provided information',
