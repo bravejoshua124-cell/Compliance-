@@ -42,7 +42,7 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
   }));
   const assessedItems = items.filter((item) => item.status !== 'not_assessed').length;
   const missingEvidenceNotes = items.filter((item) => item.status !== 'not_assessed' && !item.note.trim()).map((item) => item.label);
-  const outstandingItems = items.filter((item) => item.status === 'not_assessed' || item.status === 'manual_entry_required').length + missingEvidenceNotes.length;
+  const outstandingItems = items.filter((item) => item.status === 'not_assessed' || item.status === 'manual_entry_required' || (item.status !== 'not_assessed' && !item.note.trim())).length;
   const unavailableItems = items.filter((item) => item.status === 'confirmed_unavailable').length;
   const notApplicableItems = items.filter((item) => item.status === 'not_applicable').length;
   const firstReturnBaseline = profile?.returnHistory === 'first_return_ever';
