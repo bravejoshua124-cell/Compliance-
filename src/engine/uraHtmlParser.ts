@@ -291,13 +291,26 @@ export function parseNumericValue(raw: string | null | undefined): {
   status: FieldStatus;
   cleanedRaw: string;
 } {
-  const cleanedRaw = (raw ?? '').trim();
+  const cleanedRaw = (raw ?? '').replace(/\u00a0/g, ' ').trim();
   if (cleanedRaw === '') {
     return { value: null, status: 'blank', cleanedRaw };
   }
-  const normalized = cleanedRaw.replace(/,/g, '').replace(/\s+/g, '');
+
+  // URA exports and supporting schedules may format negatives in brackets,
+  // include UGX labels, or use accounting suffixes such as "/-".
+  let normalized = cleanedRaw
+    .replace(/[\u2212\u2012\u2013\u2014]/g, '-')
+    .replace(/^UGX\s*/i, '')
+    .replace(/\s*\/-$/, '')
+    .replace(/,/g, '')
+    .replace(/\s+/g, '');
+  const parentheticalNegative = /^\(.*\)$/.test(normalized);
+  if (parentheticalNegative) normalized = normalized.slice(1, -1);
+  if (normalized.startsWith('+')) normalized = normalized.slice(1);
+
   if (/^-?\d+(\.\d+)?$/.test(normalized)) {
-    const num = Number(normalized);
+    const parsedNumber = Number(normalized);
+    const num = parentheticalNegative ? -Math.abs(parsedNumber) : parsedNumber;
     if (!Number.isFinite(num)) {
       return { value: null, status: 'not_extracted', cleanedRaw };
     }
@@ -307,6 +320,7 @@ export function parseNumericValue(raw: string | null | undefined): {
       cleanedRaw,
     };
   }
+  // A dash, blank marker, or unrecognised text is never silently treated as zero.
   return { value: null, status: 'not_extracted', cleanedRaw };
 }
 
@@ -378,23 +392,73 @@ export function deriveFinancialYearFromDates(
   return { financialYear: 'Unknown FY', sortDateIso: '1900-01-01' };
 }
 
-function findInputElement(doc: Document, ids: string[]): HTMLInputElement | null {
+function findInputElement(doc: Document, ids: string[]): Element | null {
+  const controls = Array.from(doc.querySelectorAll('input, textarea, select'));
   for (const id of ids) {
-    const byId = doc.getElementById(id);
-    if (byId && byId.tagName === 'INPUT') {
-      return byId as HTMLInputElement;
-    }
-    const byName = doc.querySelector(`input[name="${CSS.escape(id)}"]`);
-    if (byName && byName.tagName === 'INPUT') {
-      return byName as HTMLInputElement;
-    }
+    const byId = controls.find((el) => el.getAttribute('id') === id) || doc.getElementById(id);
+    if (byId) return byId;
+    const byName = controls.find((el) => el.getAttribute('name') === id);
+    if (byName) return byName;
   }
   return null;
 }
 
-function getInputValueAttr(el: HTMLInputElement | null): string {
+function getInputValueAttr(el: Element | null): string {
   if (!el) return '';
-  return el.getAttribute('value') ?? el.value ?? '';
+  const attributeValue = el.getAttribute('value');
+  const liveValue = (el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value;
+  if (attributeValue !== null && attributeValue.trim() !== '') return attributeValue;
+  if (typeof liveValue === 'string' && liveValue.trim() !== '') return liveValue;
+  return attributeValue ?? cleanText(el.textContent);
+}
+
+function normalizeFieldLabel(value: string): string {
+  return cleanText(value)
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Resolve template-version differences by exact visible-label matching.
+ * Only a unique label/value cell is accepted; ambiguous matches remain missing
+ * and are surfaced for review rather than being mapped to the wrong account.
+ */
+function findDescriptorElement(doc: Document, descriptor: FieldDescriptor): Element | null {
+  const exact = findInputElement(doc, descriptor.ids);
+  if (exact) return exact;
+
+  const expectedLabels = new Set([
+    normalizeFieldLabel(descriptor.label),
+    normalizeFieldLabel(descriptor.label.replace(/^(add|less):\s*/i, '')),
+    normalizeFieldLabel(descriptor.label.replace(/\s*\([^)]*\)\s*/g, ' ')),
+  ]);
+  const candidates: Element[] = [];
+  for (const row of Array.from(doc.querySelectorAll('tr'))) {
+    const cells = Array.from(row.children).filter(
+      (child) => child.tagName === 'TD' || child.tagName === 'TH'
+    );
+    const labelIndex = cells.findIndex(
+      (cell) => expectedLabels.has(normalizeFieldLabel(cell.textContent || ''))
+    );
+    if (labelIndex < 0) continue;
+
+    for (const cell of cells.slice(labelIndex + 1)) {
+      const control = cell.querySelector('input, textarea, select');
+      if (control) {
+        candidates.push(control);
+        break;
+      }
+      const raw = cleanText(cell.textContent);
+      if (raw && parseNumericValue(raw).value !== null) {
+        candidates.push(cell);
+        break;
+      }
+    }
+  }
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function extractLabelCellForInput(el: Element): string {
@@ -634,7 +698,7 @@ function makeField(
   label: string,
   section: string,
   subsection: string,
-  el: HTMLInputElement | null,
+  el: Element | null,
   sectionAvailable: boolean,
   fileName: string
 ): ExtractedField {
@@ -679,8 +743,8 @@ function makeField(
     label,
     section,
     subsection,
-    sourceId: el.id || el.name || key,
-    sourceName: el.name || el.id || key,
+    sourceId: el.getAttribute('id') || el.getAttribute('name') || key,
+    sourceName: el.getAttribute('name') || el.getAttribute('id') || key,
     sourceFile: fileName,
     rawValue: parsed.cleanedRaw,
     value: parsed.value,
@@ -788,7 +852,7 @@ export function parseUraHtmlString(
   };
 
   for (const desc of STANDARD_FIELD_CATALOG) {
-    const el = findInputElement(doc, desc.ids);
+    const el = findDescriptorElement(doc, desc);
     const secAvail = sectionAvailableFor(desc.section);
     const extracted = makeField(
       desc.key,
@@ -802,18 +866,21 @@ export function parseUraHtmlString(
     fields[desc.key] = extracted;
     orderedFields.push(extracted);
     desc.ids.forEach((id) => capturedIds.add(id));
-    if (el?.id) capturedIds.add(el.id);
-    if (el?.name) capturedIds.add(el.name);
+    if (el?.getAttribute('id')) capturedIds.add(el.getAttribute('id') || '');
+    if (el?.getAttribute('name')) capturedIds.add(el.getAttribute('name') || '');
   }
 
   // Dynamic discover additional text inputs not in catalog (resilience for variant URA forms)
   const allTextInputs = Array.from(
-    doc.querySelectorAll('input[type="text"], input:not([type])')
-  ) as HTMLInputElement[];
+    doc.querySelectorAll('input, textarea, select')
+  ) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>;
 
   for (const inp of allTextInputs) {
-    const idOrName = inp.id || inp.name;
-    if (!idOrName || capturedIds.has(idOrName) || capturedIds.has(inp.name)) continue;
+    const inputType = inp.tagName === 'INPUT' ? ((inp as HTMLInputElement).type || 'text').toLowerCase() : 'text';
+    if (['radio', 'checkbox', 'button', 'submit', 'reset', 'file', 'hidden', 'image'].includes(inputType)) continue;
+    const idOrName = inp.getAttribute('id') || inp.getAttribute('name') || '';
+    const inputName = inp.getAttribute('name') || '';
+    if (!idOrName || capturedIds.has(idOrName) || (inputName && capturedIds.has(inputName))) continue;
     // Skip Wear & Tear Part 3 matrix inputs (handled separately) and dynamic table totals
     if (/^(wdvValBegOfYear|addDurInitAllow|dispDurYear|netAmntFullRate|depForYearIncm|wdvAtEndYear)/i.test(idOrName)) {
       continue;
@@ -850,8 +917,8 @@ export function parseUraHtmlString(
       label,
       section,
       subsection,
-      sourceId: inp.id || idOrName,
-      sourceName: inp.name || idOrName,
+      sourceId: inp.getAttribute('id') || idOrName,
+      sourceName: inp.getAttribute('name') || idOrName,
       sourceFile: fileName,
       rawValue: parsed.cleanedRaw,
       value: parsed.value,
@@ -1152,6 +1219,19 @@ export function parseUraHtmlString(
       status: exp.status,
       sourceFile: exp.sourceFile,
     });
+  }
+
+  const unmatchedFields = orderedFields.filter((field) => field.status === 'not_extracted');
+  const blankFields = orderedFields.filter((field) => field.status === 'blank');
+  if (unmatchedFields.length > 0) {
+    warnings.push(
+      `${unmatchedFields.length} standard return fields were not found or mapped in the saved HTML. Examples: ${unmatchedFields.slice(0, 12).map((field) => field.label).join('; ')}.`
+    );
+  }
+  if (blankFields.length > 0) {
+    warnings.push(
+      `${blankFields.length} standard fields were found in the HTML but contained blank values. These have not been treated as zero.`
+    );
   }
 
   return {

@@ -64,7 +64,7 @@ export const UploadReturnsView: React.FC<UploadReturnsViewProps> = ({
           parsedBatch.push(parsed);
           logs.push({
             type: parsed.extractionWarnings.length > 0 ? 'warn' : 'ok',
-            text: `Extracted ${file.name} → ${parsed.metadata.taxpayerName} (TIN ${parsed.metadata.tin}), FY ${parsed.metadata.financialYear} (${parsed.orderedFields.length} fields, ${parsed.otherExpenses.length} other expense rows).`,
+            text: `Extracted ${file.name} → ${parsed.metadata.taxpayerName} (TIN ${parsed.metadata.tin}), FY ${parsed.metadata.financialYear} (${parsed.orderedFields.length} fields, ${parsed.otherExpenses.length} other expense rows). ${parsed.extractionWarnings.length ? `Review: ${parsed.extractionWarnings.join(' ')}` : 'No extraction warnings generated.'}`,
           });
         } else if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) {
           const buf = await file.arrayBuffer();

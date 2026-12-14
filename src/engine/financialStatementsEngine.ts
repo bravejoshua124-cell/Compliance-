@@ -1007,10 +1007,24 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
       'srcFundAnyOthResrve',
       'scrGenReserve',
     ];
-    const repCloseOtherRes = otherResKeys.reduce<number>((sum, k) => sum + (cv(k) ?? 0), 0);
+    const sumOtherReservesIfComplete = (getValue: (key: string) => number | null): number | null => {
+      const values = otherResKeys.map(getValue);
+      return values.every((value): value is number => value !== null)
+        ? Number(values.reduce((sum, value) => sum + value, 0).toFixed(2))
+        : null;
+    };
+    const deriveOtherReserves = (getValue: (key: string) => number | null): number | null => {
+      const totalReserves = getValue('srcFundTotalReserve');
+      const retainedEarnings = getValue('scrFundProfitLoss');
+      if (totalReserves !== null && retainedEarnings !== null) {
+        return Number((totalReserves - retainedEarnings).toFixed(2));
+      }
+      return sumOtherReservesIfComplete(getValue);
+    };
+    const repCloseOtherRes = deriveOtherReserves(cv);
 
     const profitForYear = cv('prftLossProfitAfterTax');
-    const dividendsDeclared = cv('prftLossPropsdDividend') ?? 0;
+    const dividendsDeclared = cv('prftLossPropsdDividend');
     const plBfwd = cv('prftLossBalProfitBfwd');
 
     // Share Capital opening/introduced:
@@ -1028,12 +1042,10 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     }
 
     // Other Reserves opening/movement
-    const prevCloseOtherRes = prev
-      ? otherResKeys.reduce<number>((sum, k) => sum + (pv(k) ?? 0), 0)
-      : null;
+    const prevCloseOtherRes = prev ? deriveOtherReserves(pv) : null;
     const openOtherRes: number | null = prev ? prevCloseOtherRes : null;
     const otherResMov: number | null =
-      prev && prevCloseOtherRes !== null
+      prev && prevCloseOtherRes !== null && repCloseOtherRes !== null
         ? Number((repCloseOtherRes - prevCloseOtherRes).toFixed(2))
         : null;
 
@@ -1053,7 +1065,7 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
 
     const priorPeriodAdjustments: number | null = null; // Not separately disclosed in URA HTML
     const calcCloseRe =
-      openingRe !== null && profitForYear !== null
+      openingRe !== null && profitForYear !== null && dividendsDeclared !== null
         ? Number((openingRe + profitForYear - dividendsDeclared).toFixed(2))
         : null;
 
@@ -1071,11 +1083,11 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     const calcCloseSc =
       openSc !== null && scIntroduced !== null
         ? Number((openSc + scIntroduced).toFixed(2))
-        : repCloseSc;
+        : null;
     const calcCloseOtherRes =
       openOtherRes !== null && otherResMov !== null
         ? Number((openOtherRes + otherResMov).toFixed(2))
-        : repCloseOtherRes;
+        : null;
 
     const openTotalEquity =
       openSc !== null && openOtherRes !== null && openingRe !== null
@@ -1083,8 +1095,8 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
         : null;
 
     const calcCloseEquity =
-      calcCloseSc !== null && calcCloseRe !== null
-        ? Number((calcCloseSc + (calcCloseOtherRes ?? 0) + calcCloseRe).toFixed(2))
+      calcCloseSc !== null && calcCloseOtherRes !== null && calcCloseRe !== null
+        ? Number((calcCloseSc + calcCloseOtherRes + calcCloseRe).toFixed(2))
         : null;
 
     const totalEquityVariance =
@@ -1093,7 +1105,7 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
         : null;
 
     // Also check srcFundTotalReserve vs scrFundProfitLoss + other reserves
-    if (repCloseTotReserves !== null && repCloseRe !== null) {
+    if (repCloseTotReserves !== null && repCloseRe !== null && repCloseOtherRes !== null) {
       const resDiff = Number((repCloseTotReserves - (repCloseRe + repCloseOtherRes)).toFixed(2));
       if (Math.abs(resDiff) > TOLERANCE_EXACT) {
         notes.push(`BS Reserves vs RE rounding diff: ${formatSignedUgx(resDiff)}`);
@@ -1113,13 +1125,17 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     } else if (
       (reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT) ||
       (totalEquityVariance !== null && Math.abs(totalEquityVariance) > TOLERANCE_EXACT) ||
-      openSc === null
+      openSc === null || calcCloseRe === null || calcCloseSc === null
+      || calcCloseOtherRes === null || calcCloseEquity === null
     ) {
       validationStatus = 'Requires Review';
       affectedComponent =
         reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT
           ? 'Retained Earnings (Rounding / Precision)'
-          : 'Opening Share Capital / Reserves Not Disclosed';
+          : 'Opening balances / dividends / reserves information incomplete';
+      if (dividendsDeclared === null) notes.push('Dividends declared were not extracted; retained earnings closing balance cannot be calculated.');
+      if (repCloseOtherRes === null) notes.push('Other reserves could not be derived from complete reported totals or component balances.');
+      if (!prev) notes.push('No preceding return is available to establish opening equity balances; this is a baseline period.');
     }
 
     results.push({
@@ -1128,13 +1144,13 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
       previousFinancialYear: prevFy,
       openingShareCapital: openSc,
       shareCapitalIntroduced: scIntroduced,
-      otherCapitalMovements: 0,
+      otherCapitalMovements: null,
       closingShareCapitalCalculated: calcCloseSc,
       closingShareCapitalReported: repCloseSc,
       openingOtherReserves: openOtherRes,
       otherReservesMovements: otherResMov,
       closingOtherReservesCalculated: calcCloseOtherRes,
-      closingOtherReservesReported: Number(repCloseOtherRes.toFixed(2)),
+      closingOtherReservesReported: repCloseOtherRes,
       openingRetainedEarnings: openingRe,
       profitForYear,
       dividendsDeclared,
