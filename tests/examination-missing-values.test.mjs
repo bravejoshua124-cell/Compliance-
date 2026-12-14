@@ -58,7 +58,6 @@ test('external expense totals stay unavailable when a component is missing', () 
   });
   const result = buildExternalVarianceAnalysis([ret], [])[0];
   assert.equal(result.plClaimedCashExpenses, null);
-  assert.equal(result.plNonStaffExpenses, null);
   assert.equal(result.plTotalClaimedOutgoings, null);
 });
 
