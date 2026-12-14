@@ -178,20 +178,24 @@ export function buildExternalVarianceAnalysis(
 
     const plSales = v('prftLossCrdtTotSales');
     const plPurchases = v('prftLossTotalPrchs');
-    const opExp = v('prftLossTotalOprtnlExp') ?? 0;
-    const othrExp = v('prftLossTotalOthrExpd') ?? 0;
-    const adminExp = v('prftLossTotalAdminExp') ?? 0;
-    const finExp = v('prftLossTotalFinclExp') ?? 0;
-    const adminDepr = v('prftLossDepreciation') ?? 0;
+    const opExp = v('prftLossTotalOprtnlExp');
+    const othrExp = v('prftLossTotalOthrExpd');
+    const adminExp = v('prftLossTotalAdminExp');
+    const finExp = v('prftLossTotalFinclExp');
+    const adminDepr = v('prftLossDepreciation');
     const plStaffComp = v('prftLossTotalCompenstn');
-    const staffComp = plStaffComp ?? 0;
     const hasPl = ret.sectionAvailability.profitAndLoss;
 
-    const plClaimedCashExpenses = hasPl
+    // A missing component is not evidence of a nil expense. Keep derived
+    // expense totals unavailable until every required source input is present.
+    const expenseInputsComplete =
+      opExp !== null && othrExp !== null && adminExp !== null
+      && finExp !== null && adminDepr !== null;
+    const plClaimedCashExpenses = hasPl && expenseInputsComplete
       ? Number(Math.max(0, opExp + othrExp + adminExp + finExp - adminDepr).toFixed(2))
       : null;
-    const plNonStaffExpenses = hasPl
-      ? Number(Math.max(0, (plClaimedCashExpenses ?? 0) - staffComp).toFixed(2))
+    const plNonStaffExpenses = plClaimedCashExpenses !== null && plStaffComp !== null
+      ? Number(Math.max(0, plClaimedCashExpenses - plStaffComp).toFixed(2))
       : null;
     const plTotalClaimedOutgoings =
       plPurchases !== null && plNonStaffExpenses !== null
