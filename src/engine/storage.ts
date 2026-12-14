@@ -1,5 +1,6 @@
 import type {
   AuditLogEntry,
+  ExtractedField,
   OpeningClosingNoteState,
   ParsedReturn,
   ReturnMetadata,
@@ -192,16 +193,34 @@ export function applyFieldManualOverride(
     const returns = ws.returns.map((r) => {
       if (r.id !== returnId) return r;
       const target = r.fields[fieldKey];
-      if (!target) return r;
-      const updatedField = {
-        ...target,
+      const baseField: ExtractedField = target || {
+        key: fieldKey,
+        label: fieldKey,
+        section: 'Manual Officer Entry',
+        subsection: 'Manually completed information',
+        sourceId: 'manual_officer_entry',
+        sourceName: 'Manual officer entry',
+        sourceFile: 'Officer-provided information',
+        rawValue: '',
+        value: null,
+        status: 'not_extracted',
+        originalValue: null,
+        originalRawValue: '',
+        originalStatus: 'not_extracted',
+      };
+      const updatedField: ExtractedField = {
+        ...baseField,
         manualOverride: overrideValue,
         manualOverrideNote: note,
+        sourceName: 'Manual officer entry',
+        sourceFile: 'Officer-provided information',
       };
       return {
         ...r,
         fields: { ...r.fields, [fieldKey]: updatedField },
-        orderedFields: r.orderedFields.map((f) => (f.key === fieldKey ? updatedField : f)),
+        orderedFields: target
+          ? r.orderedFields.map((f) => (f.key === fieldKey ? updatedField : f))
+          : [...r.orderedFields, updatedField],
       };
     });
     return { ...ws, returns };
