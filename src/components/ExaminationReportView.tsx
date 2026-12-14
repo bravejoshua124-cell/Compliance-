@@ -126,6 +126,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
               {readiness.items.map((item) => <div key={item.id}><strong>{item.label}:</strong> {item.status.replace(/_/g, ' ')}{item.note ? ` — ${item.note}` : ''}</div>)}
             </div>
             {readiness.missingProfileDetails.length > 0 && <p className="mt-2 text-rose-700"><strong>Profile information missing:</strong> {readiness.missingProfileDetails.join(', ')}</p>}
+            {readiness.missingEvidenceNotes.length > 0 && <p className="mt-2 text-rose-700"><strong>Evidence basis not recorded for:</strong> {readiness.missingEvidenceNotes.join('; ')}</p>}
             {readiness.outstandingItems > 0 && <p className="mt-2 text-rose-700"><strong>Outstanding information items:</strong> {readiness.outstandingItems}. Conclusions dependent on these items should remain incomplete or subject to follow-up.</p>}
             {readiness.unavailableItems > 0 && <p className="mt-2 text-amber-800"><strong>Confirmed unavailable:</strong> {readiness.unavailableItems} item(s). These are limitations, not zero values or automatic compliance failures.</p>}
             {examinationProfile?.officerNotes && <p className="mt-2"><strong>Officer verification notes:</strong> {examinationProfile.officerNotes}</p>}
