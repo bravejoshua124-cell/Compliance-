@@ -65,6 +65,7 @@ test('confirmed unavailable information is a limitation, not a failure or zero',
     businessCommencementDate: '2020-01-01',
     taxRegistrationDate: '2020-01-10',
     registeredObligations: 'Income Tax',
+    officerNotes: 'Return history verified against taxpayer registration records',
     checklist,
   }));
   assert.equal(result.status, 'Ready with limitations');
