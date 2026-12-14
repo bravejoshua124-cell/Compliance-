@@ -62,10 +62,10 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     let purchaseBreakdown: ExternalSummaryRecord['purchaseBreakdown'];
     if (manualTarget.source === 'efris_purchases') {
       const invoices = parseAmount(invoicePurchases);
-      const discountValue = parseAmount(discounts) ?? 0;
-      const creditNoteValue = parseAmount(creditNotes) ?? 0;
-      const memoValue = parseAmount(creditMemoIncome) ?? 0;
-      if (invoices === null || invoices < 0 || discountValue < 0 || creditNoteValue < 0 || memoValue < 0) return;
+      const discountValue = parseAmount(discounts);
+      const creditNoteValue = parseAmount(creditNotes);
+      const memoValue = parseAmount(creditMemoIncome);
+      if (invoices === null || discountValue === null || creditNoteValue === null || memoValue === null || invoices < 0 || discountValue < 0 || creditNoteValue < 0 || memoValue < 0) return;
       purchasesAmount = Number((invoices - discountValue - creditNoteValue).toFixed(2));
       purchaseBreakdown = { invoicePurchases: invoices, discounts: discountValue, creditNotes: creditNoteValue, creditMemoIncome: memoValue };
     } else {
@@ -169,9 +169,9 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
           {manualTarget.source === 'efris_purchases' ? (
             <>
               <label className="block text-xs font-medium text-slate-700">Purchase invoices before adjustments (UGX)<input required min="0" type="number" step="0.01" value={invoicePurchases} onChange={(e) => setInvoicePurchases(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-              <label className="block text-xs font-medium text-slate-700">Less: Discounts (UGX)<input min="0" type="number" step="0.01" value={discounts} onChange={(e) => setDiscounts(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-              <label className="block text-xs font-medium text-slate-700">Less: Credit notes (UGX)<input min="0" type="number" step="0.01" value={creditNotes} onChange={(e) => setCreditNotes(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-              <label className="block text-xs font-medium text-slate-700">Credit memos — income, excluded from purchases (UGX)<input min="0" type="number" step="0.01" value={creditMemoIncome} onChange={(e) => setCreditMemoIncome(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+              <label className="block text-xs font-medium text-slate-700">Less: Discounts (UGX)<input required min="0" type="number" step="0.01" value={discounts} onChange={(e) => setDiscounts(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+              <label className="block text-xs font-medium text-slate-700">Less: Credit notes (UGX)<input required min="0" type="number" step="0.01" value={creditNotes} onChange={(e) => setCreditNotes(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
+              <label className="block text-xs font-medium text-slate-700">Credit memos — income, excluded from purchases (UGX)<input required min="0" type="number" step="0.01" value={creditMemoIncome} onChange={(e) => setCreditMemoIncome(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
               <p className="text-xs text-slate-600">Net EFRIS purchases = invoices − discounts − credit notes. Credit memos are recorded separately as income.</p>
             </>
           ) : (
