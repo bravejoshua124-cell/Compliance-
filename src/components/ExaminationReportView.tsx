@@ -133,6 +133,7 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
                       <div className="mt-1"><span className="font-semibold">Taxpayer explanation:</span> {review?.taxpayerExplanation || 'Not recorded'}</div>
                       <div className="mt-1"><span className="font-semibold">Officer conclusion:</span> {review?.officerConclusion || 'Not recorded'}</div>
                       <div className="mt-1"><span className="font-semibold">Action / follow-up:</span> {review?.actionTaken || 'Not recorded'}</div>
+                      {review?.manualEntryLabel && <div className="mt-1"><span className="font-semibold">Manual examination data:</span> {review.manualEntryLabel} — {review.manualEntryStatus === 'confirmed_unavailable' ? 'Reviewed and confirmed unavailable (not zero)' : (review.manualEntryValue === null || review.manualEntryValue === undefined ? 'No value entered' : money(review.manualEntryValue))}. <span className="font-semibold">Source:</span> {review.manualEntrySourceReference || 'Not specified'}. <span className="font-semibold">Officer basis:</span> {review.manualEntryNote || 'Not recorded'}</div>}
                       {review?.reviewedAt && <div className="mt-1 text-slate-500">Review timestamp: {new Date(review.reviewedAt).toLocaleString()}</div>}
                     </div>
                   </div>
