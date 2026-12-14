@@ -476,6 +476,19 @@ export interface ExternalSummaryRecord {
   payeSummary?: PayeSummaryBreakdown;
 }
 
+export interface ManualStatementEntry {
+  id: string;
+  statementType: 'Cash Flow' | 'Changes in Equity';
+  financialYear: string;
+  itemKey: string;
+  itemLabel: string;
+  value: number | null;
+  status: 'entered' | 'confirmed_unavailable';
+  note: string;
+  sourceReference?: string;
+  updatedAt: string;
+}
+
 export interface TaxpayerWorkspace {
   id: string;
   tin: string;
@@ -486,6 +499,7 @@ export interface TaxpayerWorkspace {
   riskReviews: Record<string, RiskReviewState>;
   continuityNotes?: Record<string, OpeningClosingNoteState>;
   externalRecords?: ExternalSummaryRecord[];
+  manualStatementEntries?: ManualStatementEntry[];
 }
 
 export type AppView =
