@@ -26,6 +26,17 @@ import {
 import { getPeriodDurationDays } from '../engine/riskAndValidationEngine';
 import { ManualStatementEntryControl } from './ManualStatementEntryControl';
 
+const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
+  'cf_op_before_wc',
+  'cf_cash_ops',
+  'cf_net_op',
+  'cf_net_inv',
+  'cf_net_fin',
+  'cf_net_change',
+  'cf_calc_close',
+  'cf_variance',
+]);
+
 function formatAccountingUgx(val: number | null): string {
   if (val === null) return 'Not available';
   const abs = Math.abs(val);
@@ -211,8 +222,9 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                     </td>
                     {statements.map((stmt) => {
                       const cell = row.cellsByReturnId[stmt.returnId];
-                      const manual = manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === stmt.financialYear && entry.itemKey === row.canonicalId);
-                      const amount = manual ? manual.value : cell?.amount ?? null;
+                      const isCalculatedTotal = CALCULATED_CASH_FLOW_ROW_IDS.has(row.canonicalId);
+                      const manual = isCalculatedTotal ? undefined : manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === stmt.financialYear && entry.itemKey === row.canonicalId);
+                      const amount = isCalculatedTotal ? cell?.amount ?? null : (manual ? manual.value : cell?.amount ?? null);
                       return (
                         <td key={stmt.returnId} className="px-3 py-2 text-right font-mono-num whitespace-nowrap">
                           {manual?.status === 'confirmed_unavailable' ? (
@@ -227,7 +239,9 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                               {cell?.basis === 'Requires supporting information' ? 'Review required' : cell?.basis || 'Not available'}
                             </span>
                           )}
-                          {onSaveManualEntry && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
+                          {isCalculatedTotal ? (
+                            <div className="mt-1 text-[10px] text-slate-500">Calculated by system from the underlying figures</div>
+                          ) : onSaveManualEntry && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
                             <div className="flex justify-end">
                               <ManualStatementEntryControl
                                 statementType="Cash Flow"
