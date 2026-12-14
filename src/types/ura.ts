@@ -21,6 +21,8 @@ export interface ExtractedField {
   originalStatus: FieldStatus;
   manualOverride?: number | null;
   manualOverrideNote?: string;
+  manualEntryStatus?: 'entered' | 'confirmed_unavailable';
+  manualEntrySource?: string;
 }
 
 export interface DynamicExpenseRow {
