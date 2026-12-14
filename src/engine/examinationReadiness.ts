@@ -21,6 +21,7 @@ export interface ExaminationReadinessResult {
   unavailableItems: number;
   notApplicableItems: number;
   missingProfileDetails: string[];
+  missingEvidenceNotes: string[];
   items: Array<{ id: string; label: string; status: ReadinessItemStatus; note: string }>;
 }
 
@@ -30,6 +31,8 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
   if (!profile?.returnHistory) missingProfileDetails.push('Return history classification');
   if (!profile?.businessCommencementDate) missingProfileDetails.push('Business commencement date');
   if (!profile?.taxRegistrationDate) missingProfileDetails.push('Tax registration date');
+  if (!profile?.registeredObligations?.trim()) missingProfileDetails.push('Registered tax obligations');
+  if (profile?.returnHistory && !profile.officerNotes?.trim()) missingProfileDetails.push('Officer verification basis for return history and commencement');
 
   const items = EXAMINATION_READINESS_ITEMS.map((item) => ({
     id: item.id,
@@ -38,7 +41,8 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
     note: profile?.checklist?.[item.id]?.note ?? '',
   }));
   const assessedItems = items.filter((item) => item.status !== 'not_assessed').length;
-  const outstandingItems = items.filter((item) => item.status === 'not_assessed' || item.status === 'manual_entry_required').length;
+  const missingEvidenceNotes = items.filter((item) => item.status !== 'not_assessed' && !item.note.trim()).map((item) => item.label);
+  const outstandingItems = items.filter((item) => item.status === 'not_assessed' || item.status === 'manual_entry_required' || !item.note.trim()).length;
   const unavailableItems = items.filter((item) => item.status === 'confirmed_unavailable').length;
   const notApplicableItems = items.filter((item) => item.status === 'not_applicable').length;
   const firstReturnBaseline = profile?.returnHistory === 'first_return_ever';
@@ -68,6 +72,7 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
     unavailableItems,
     notApplicableItems,
     missingProfileDetails,
+    missingEvidenceNotes,
     items,
   };
 }
