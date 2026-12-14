@@ -200,7 +200,7 @@ export function buildExternalVarianceAnalysis(
     const plTotalClaimedOutgoings =
       plPurchases !== null && plNonStaffExpenses !== null
         ? Number((plPurchases + plNonStaffExpenses).toFixed(2))
-        : plPurchases;
+        : null;
 
     const pct = (diff: number | null, base: number | null): number | null => {
       if (diff === null || base === null || Math.abs(base) < 1) return null;
