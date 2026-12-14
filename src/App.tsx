@@ -391,7 +391,7 @@ export default function App() {
     if (!activeWorkspace) return;
     const saved: ManualStatementEntry = {
       ...entry,
-      id: `manual_${entry.statementType.replace(/\\s+/g, '_')}_${entry.financialYear}_${entry.itemKey}`,
+      id: `manual_${entry.statementType.replace(/\s+/g, '_')}_${entry.financialYear}_${entry.itemKey}`,
       updatedAt: new Date().toISOString(),
     };
     setWorkspaces((prev) => prev.map((ws) => {
