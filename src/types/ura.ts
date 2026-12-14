@@ -452,6 +452,7 @@ export interface ExternalSummaryRecord {
   fileName: string;
   uploadedAt: string;
   entryMode: 'file_upload' | 'manual_entry';
+  manualReviewStatus?: 'entered' | 'confirmed_unavailable';
   salesAmount: number | null;
   purchasesAmount: number | null;
   /** EFRIS purchase components; credit memos are income and excluded from net purchases. */
