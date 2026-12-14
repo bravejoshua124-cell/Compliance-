@@ -16,10 +16,12 @@ import type {
   ParsedReturn,
   ReturnMetadata,
   TaxpayerWorkspace,
+  TaxpayerExaminationProfile,
 } from '../types/ura';
 import { parseSpreadsheetReturn, parseUraHtmlString } from '../engine/uraHtmlParser';
 import { ExternalDataView } from './ExternalDataView';
 import type { ExternalSummaryRecord } from '../types/ura';
+import { ExaminationReadinessPanel } from './ExaminationReadinessPanel';
 
 interface UploadReturnsViewProps {
   onReturnsParsed: (returns: ParsedReturn[]) => void;
@@ -230,6 +232,7 @@ interface TaxpayerProfileViewProps {
     reason: string
   ) => void;
   onDeleteReturn: (returnId: string) => void;
+  onSaveExaminationProfile: (profile: TaxpayerExaminationProfile) => void;
 }
 
 export const TaxpayerProfileView: React.FC<TaxpayerProfileViewProps> = ({
@@ -239,6 +242,7 @@ export const TaxpayerProfileView: React.FC<TaxpayerProfileViewProps> = ({
   displayMode = 'clean',
   onUpdateMetadata,
   onDeleteReturn,
+  onSaveExaminationProfile,
 }) => {
   const [editingRetId, setEditingRetId] = useState<string | null>(null);
   const [showTechnicalPanel, setShowTechnicalPanel] = useState<boolean>(displayMode === 'detailed');
@@ -293,6 +297,8 @@ export const TaxpayerProfileView: React.FC<TaxpayerProfileViewProps> = ({
           Return(s)
         </p>
       </div>
+
+      <ExaminationReadinessPanel workspace={workspace} onSave={onSaveExaminationProfile} />
 
       <div className="border border-slate-200 bg-white">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">

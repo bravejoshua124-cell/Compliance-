@@ -34,6 +34,7 @@ import type {
   ReturnMetadata,
   RiskReviewState,
   TaxpayerWorkspace,
+  TaxpayerExaminationProfile,
 } from './types/ura';
 import { sortReturnsChronologically } from './engine/comparativeEngine';
 import { runReconciliationChecks, runRiskAnalysis } from './engine/riskAndValidationEngine';
@@ -357,6 +358,19 @@ export default function App() {
         ].filter(Boolean).join(' | ')}`
       ),
     ]);
+  };
+
+  const handleSaveExaminationProfile = (profile: TaxpayerExaminationProfile) => {
+    if (!activeWorkspace) return;
+    setWorkspaces((prev) => prev.map((ws) =>
+      ws.id === activeWorkspace.id ? { ...ws, examinationProfile: profile } : ws
+    ));
+    appendLogs([createAuditEntry(
+      'correction',
+      activeWorkspace.tin,
+      activeWorkspace.name,
+      `Updated taxpayer examination profile. Return history: ${profile.returnHistory || 'not classified'}; commencement: ${profile.businessCommencementDate || 'not recorded'}; tax registration: ${profile.taxRegistrationDate || 'not recorded'}.`
+    )]);
   };
 
   const handleSaveContinuityNote = (note: OpeningClosingNoteState) => {
@@ -715,6 +729,7 @@ export default function App() {
               displayMode={displayMode}
               onUpdateMetadata={handleUpdateMetadata}
               onDeleteReturn={handleDeleteReturn}
+              onSaveExaminationProfile={handleSaveExaminationProfile}
             />
           )}
 
@@ -816,6 +831,7 @@ export default function App() {
               reconChecks={reconChecks}
               openingClosingChecks={openingClosingChecks}
               auditLog={auditLog}
+              examinationProfile={activeWorkspace?.examinationProfile}
             />
           )}
 

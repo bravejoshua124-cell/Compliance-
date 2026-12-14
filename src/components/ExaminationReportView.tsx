@@ -8,10 +8,12 @@ import type {
   RiskFlag,
   RiskReviewState,
   TaxpayerWorkspace,
+  TaxpayerExaminationProfile,
 } from '../types/ura';
 import { formatUgx } from '../engine/comparativeEngine';
 import { buildExternalVarianceAnalysis } from '../engine/riskAndValidationEngine';
 import { buildTaxRiskRegister } from '../engine/riskRegisterEngine';
+import { buildExaminationReadiness } from '../engine/examinationReadiness';
 
 interface ExaminationReportViewProps {
   workspace: TaxpayerWorkspace | null;
@@ -21,6 +23,7 @@ interface ExaminationReportViewProps {
   reconChecks: ReconciliationCheck[];
   openingClosingChecks: OpeningClosingCheck[];
   auditLog: AuditLogEntry[];
+  examinationProfile?: TaxpayerExaminationProfile;
 }
 
 const money = (value: number | null | undefined) =>
@@ -43,11 +46,13 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
   reconChecks,
   openingClosingChecks,
   auditLog,
+  examinationProfile,
 }) => {
   if (!workspace) {
     return <div className="border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Load a taxpayer return before preparing an examination report.</div>;
   }
 
+  const readiness = buildExaminationReadiness({ ...workspace, examinationProfile: examinationProfile || workspace.examinationProfile });
   const reviewedCount = risks.filter((risk) => riskReviews[risk.id]?.reviewed).length;
   const pendingCount = risks.length - reviewedCount;
   const failedCount = reconChecks.filter((check) => check.status === 'Failed').length;
@@ -106,6 +111,25 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
             ))}
           </div>
           <p className="mt-2 text-[11px] text-slate-600">Opening/closing continuity items requiring attention: {unresolvedContinuity}. Counts describe the current workspace and do not represent assessments or confirmed tax losses.</p>
+        </section>
+
+        <section>
+          <h2 className="text-sm font-bold">1A. Taxpayer baseline and information readiness</h2>
+          <div className="mt-2 border border-slate-300 p-3 text-[11px]">
+            <div><strong>Readiness:</strong> {readiness.status}</div>
+            <div className="mt-1"><strong>Return history:</strong> {readiness.classificationLabel}</div>
+            <div className="mt-1"><strong>Business commencement:</strong> {examinationProfile?.businessCommencementDate || 'Not recorded'} · <strong>Tax registration effective date:</strong> {examinationProfile?.taxRegistrationDate || 'Not recorded'}</div>
+            <div className="mt-1"><strong>Registered obligations:</strong> {examinationProfile?.registeredObligations || 'Not recorded'}</div>
+            {readiness.firstReturnBaseline && <p className="mt-2 border-l-2 border-sky-500 bg-sky-50 p-2 text-sky-900"><strong>Baseline treatment:</strong> This is recorded as the taxpayer's first return ever. Prior-period growth comparisons and brought-forward checks are not applicable where no earlier business period existed. Current-period declarations remain subject to normal examination. Opening balances must still be supported where applicable.</p>}
+            {examinationProfile?.returnHistory === 'first_return_available' && <p className="mt-2 border-l-2 border-amber-500 bg-amber-50 p-2 text-amber-900">This is the first return supplied to the workspace, not necessarily the taxpayer's first return. Earlier return history should be obtained or its unavailability documented.</p>}
+            <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {readiness.items.map((item) => <div key={item.id}><strong>{item.label}:</strong> {item.status.replace(/_/g, ' ')}{item.note ? ` — ${item.note}` : ''}</div>)}
+            </div>
+            {readiness.missingProfileDetails.length > 0 && <p className="mt-2 text-rose-700"><strong>Profile information missing:</strong> {readiness.missingProfileDetails.join(', ')}</p>}
+            {readiness.outstandingItems > 0 && <p className="mt-2 text-rose-700"><strong>Outstanding information items:</strong> {readiness.outstandingItems}. Conclusions dependent on these items should remain incomplete or subject to follow-up.</p>}
+            {readiness.unavailableItems > 0 && <p className="mt-2 text-amber-800"><strong>Confirmed unavailable:</strong> {readiness.unavailableItems} item(s). These are limitations, not zero values or automatic compliance failures.</p>}
+            {examinationProfile?.officerNotes && <p className="mt-2"><strong>Officer verification notes:</strong> {examinationProfile.officerNotes}</p>}
+          </div>
         </section>
 
         <section>
