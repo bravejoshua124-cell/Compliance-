@@ -134,6 +134,26 @@ export const ExaminationReportView: React.FC<ExaminationReportViewProps> = ({
         </section>
 
         <section>
+          <h2 className="text-sm font-bold">1B. Extraction quality and source mapping</h2>
+          <div className="mt-2 space-y-2 border border-slate-300 p-3 text-[11px]">
+            {sortedReturns.map((ret) => {
+              const missing = ret.orderedFields.filter((field) => field.status === 'not_extracted');
+              const blank = ret.orderedFields.filter((field) => field.status === 'blank');
+              const additional = ret.orderedFields.filter((field) => field.subsection.toLowerCase().includes('additional') && field.value !== null);
+              return (
+                <div key={ret.id} className="border-b border-slate-200 pb-2 last:border-0 last:pb-0">
+                  <div><strong>FY {ret.metadata.financialYear} — {ret.fileName}</strong></div>
+                  <div>Fields not matched: {missing.length} · Source fields blank: {blank.length} · Additional extracted values requiring mapping review: {additional.length}</div>
+                  {ret.extractionWarnings.map((warning, index) => <p key={index} className="mt-1 text-amber-800">{warning}</p>)}
+                  {additional.length > 0 && <p className="mt-1"><strong>Additional values:</strong> {additional.slice(0, 10).map((field) => `${field.label} [${field.sourceId}]`).join('; ')}</p>}
+                </div>
+              );
+            })}
+            <p className="text-slate-600">A value not matched to a standard field is not automatically included in a tax calculation. Confirm its account mapping and source before relying on it.</p>
+          </div>
+        </section>
+
+        <section>
           <h2 className="text-sm font-bold">2. Findings and officer review</h2>
           {risks.length === 0 ? <p className="mt-2 text-xs text-slate-500">No analytical indicators were generated from the currently loaded returns and third-party data.</p> : (
             <div className="mt-2 space-y-3">
