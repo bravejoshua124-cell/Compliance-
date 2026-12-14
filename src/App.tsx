@@ -697,6 +697,10 @@ export default function App() {
               sortedReturns={sortedReturns}
               externalRecords={externalRecords}
               onNavigate={setActiveView}
+              onAddExternalRecords={handleAddExternalRecords}
+              onInspectItPurchases={(field, financialYear, returnId) =>
+                setInspected({ field, financialYear, returnId })
+              }
             />
           )}
 
