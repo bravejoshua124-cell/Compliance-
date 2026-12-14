@@ -206,6 +206,12 @@ export interface RiskReviewState {
   documentsRequested?: string;
   taxpayerExplanation?: string;
   officerConclusion?: string;
+  /** Officer-entered value for an examination item where source data is incomplete. */
+  manualEntryLabel?: string;
+  manualEntryValue?: number | null;
+  manualEntryStatus?: 'entered' | 'confirmed_unavailable';
+  manualEntrySourceReference?: string;
+  manualEntryNote?: string;
   reviewedAt?: string;
   officerName?: string;
 }
