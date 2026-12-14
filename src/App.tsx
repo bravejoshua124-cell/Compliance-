@@ -291,7 +291,8 @@ export default function App() {
         inspected.returnId,
         fieldKey,
         value,
-        note
+        note,
+        { label: inspected.field.label, section: inspected.field.section, subsection: inspected.field.subsection }
       )
     );
     appendLogs([
