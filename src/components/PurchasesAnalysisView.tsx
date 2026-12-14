@@ -94,7 +94,8 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
     onAddExternalRecords([record]);
     setManualTarget(null);
   };
-\n  const cell = (state: AmountState) => state.duplicate
+
+  const cell = (state: AmountState) => state.duplicate
     ? <span className="font-semibold text-amber-800">Multiple uploads</span>
     : state.reviewedUnavailable ? <span className="text-slate-500">Officer reviewed — unavailable</span>
     : state.incomplete ? <span className="font-semibold text-amber-800">Incomplete</span>
@@ -185,7 +186,7 @@ export const PurchasesAnalysisView: React.FC<Props> = ({ workspace, sortedReturn
             </>
           ) : !manualConfirmedUnavailable ? (
             <label className="block text-xs font-medium text-slate-700">VAT purchase base — local plus imported purchases, excluding input VAT (UGX)<input required min="0" type="number" step="0.01" value={vatPurchases} onChange={(e) => setVatPurchases(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" /></label>
-          )}
+          ) : null}
           <label className="block text-xs font-medium text-slate-700">Source / document reference<input value={manualSource} onChange={(e) => setManualSource(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. signed ledger, VAT return, supplier schedule" /></label>
           <label className="block text-xs font-medium text-slate-700">Officer note<textarea value={manualNote} onChange={(e) => setManualNote(e.target.value)} rows={2} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Explain the source and basis for the manual figure." /></label>
           <div className="flex justify-end gap-2"><button type="button" onClick={() => setManualTarget(null)} className="rounded border border-slate-300 px-3 py-2 text-xs text-slate-700">Cancel</button><button type="submit" className="rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white">Save manual evidence</button></div>
