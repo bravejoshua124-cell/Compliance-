@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { parseUraHtmlString } from '../src/engine/uraHtmlParser.ts';
+import { parseNumericValue, parseUraHtmlString } from '../src/engine/uraHtmlParser.ts';
 import { buildExcelWorkbookBuffer } from '../src/engine/excelExporter.ts';
 
 class NodeLike {
@@ -109,4 +109,31 @@ test('Excel export contains 11 standard sheets and optional audit trail sheets',
   const source=wb.getWorksheet('Source Field Mapping');
   assert.ok(source); assert.ok(source.rowCount>1,'source mapping should contain extracted fields');
   assert.equal(wb.worksheets.length,13);
+});
+
+test('parser maps a template-version field by a unique visible label', () => {
+  const original = input('profitLossBeforeTax', '100000');
+  const alternate = '<tr><td>Profit / (Loss) Before Tax (per Accounts)</td><td><input id="profitBeforeTaxVariant" name="profitBeforeTaxVariant" type="text" value="(125,000)"></td></tr>';
+  const parsed = parseUraHtmlString(
+    fixtureHtml.replace(original, alternate),
+    'variant-return.html',
+    fixtureHtml.length,
+    fixtureParser()
+  );
+  assert.equal(parsed.fields.profitLossBeforeTax.value, -125000);
+  assert.equal(parsed.fields.profitLossBeforeTax.sourceId, 'profitBeforeTaxVariant');
+});
+
+test('numeric extraction supports accounting negatives and UGX formatting without converting dashes to zero', () => {
+  assert.equal(parseNumericValue('(1,234,567.89)').value, -1234567.89);
+  assert.equal(parseNumericValue('UGX 2,500/-').value, 2500);
+  assert.equal(parseNumericValue('−750').value, -750);
+  assert.equal(parseNumericValue('-').value, null);
+  assert.equal(parseNumericValue('').status, 'blank');
+});
+
+test('parser reports unmatched and blank fields as extraction warnings', () => {
+  const html = fixtureHtml.replace(input('profitLossBeforeTax', '100000'), input('profitLossBeforeTax', ''));
+  const parsed = parseUraHtmlString(html, 'blank-return.html', html.length, fixtureParser());
+  assert.ok(parsed.extractionWarnings.some((warning) => warning.includes('blank values')));
 });
