@@ -430,14 +430,18 @@ function findDescriptorElement(doc: Document, descriptor: FieldDescriptor): Elem
   const exact = findInputElement(doc, descriptor.ids);
   if (exact) return exact;
 
-  const expectedLabel = normalizeFieldLabel(descriptor.label);
+  const expectedLabels = new Set([
+    normalizeFieldLabel(descriptor.label),
+    normalizeFieldLabel(descriptor.label.replace(/^(add|less):\\s*/i, '')),
+    normalizeFieldLabel(descriptor.label.replace(/\\s*\\([^)]*\\)\\s*/g, ' ')),
+  ]);
   const candidates: Element[] = [];
   for (const row of Array.from(doc.querySelectorAll('tr'))) {
     const cells = Array.from(row.children).filter(
       (child) => child.tagName === 'TD' || child.tagName === 'TH'
     );
     const labelIndex = cells.findIndex(
-      (cell) => normalizeFieldLabel(cell.textContent || '') === expectedLabel
+      (cell) => expectedLabels.has(normalizeFieldLabel(cell.textContent || ''))
     );
     if (labelIndex < 0) continue;
 
@@ -1215,6 +1219,19 @@ export function parseUraHtmlString(
       status: exp.status,
       sourceFile: exp.sourceFile,
     });
+  }
+
+  const unmatchedFields = orderedFields.filter((field) => field.status === 'not_extracted');
+  const blankFields = orderedFields.filter((field) => field.status === 'blank');
+  if (unmatchedFields.length > 0) {
+    warnings.push(
+      `${unmatchedFields.length} standard return fields were not found or mapped in the saved HTML. Examples: ${unmatchedFields.slice(0, 12).map((field) => field.label).join('; ')}.`
+    );
+  }
+  if (blankFields.length > 0) {
+    warnings.push(
+      `${blankFields.length} standard fields were found in the HTML but contained blank values. These have not been treated as zero.`
+    );
   }
 
   return {
