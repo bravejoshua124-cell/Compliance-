@@ -187,7 +187,8 @@ export function applyFieldManualOverride(
   fieldKey: string,
   overrideValue: number | null,
   note: string,
-  fieldContext?: Pick<ExtractedField, 'label' | 'section' | 'subsection'>
+  fieldContext?: Pick<ExtractedField, 'label' | 'section' | 'subsection'>,
+  entryStatus: 'entered' | 'confirmed_unavailable' = 'entered'
 ): TaxpayerWorkspace[] {
   return workspaces.map((ws) => {
     if (ws.id !== workspaceId) return ws;
@@ -213,6 +214,8 @@ export function applyFieldManualOverride(
         ...baseField,
         manualOverride: overrideValue,
         manualOverrideNote: note,
+        manualEntryStatus: entryStatus,
+        manualEntrySource: 'Officer-provided information',
         sourceName: 'Manual officer entry',
         sourceFile: 'Officer-provided information',
       };
