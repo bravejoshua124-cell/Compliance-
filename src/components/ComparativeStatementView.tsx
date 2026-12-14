@@ -294,7 +294,9 @@ export const ComparativeStatementView: React.FC<ComparativeStatementViewProps> =
                               {cell.status === 'blank'
                                 ? 'Missing (Blank)'
                                 : cell.status === 'section_unavailable'
-                                ? 'Unavailable'
+                                ? fieldObj?.manualEntryStatus === 'confirmed_unavailable'
+                                  ? 'Officer reviewed — unavailable'
+                                  : 'Unavailable'
                                 : 'Not Extracted'}
                             </span>
                           )}
