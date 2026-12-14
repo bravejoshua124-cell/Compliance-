@@ -256,25 +256,34 @@ export const ComparativeStatementView: React.FC<ComparativeStatementViewProps> =
                       const fieldObj = ret.fields[row.key];
                       const isModified =
                         cell.manualOverride !== undefined && cell.manualOverride !== null;
+                      const inspectField: ExtractedField = fieldObj || {
+                        key: row.key,
+                        label: row.label,
+                        section: row.section,
+                        subsection: row.subsection,
+                        sourceId: 'not_extracted',
+                        sourceName: 'No source field was extracted',
+                        sourceFile: ret.fileName,
+                        rawValue: '',
+                        value: null,
+                        status: 'not_extracted',
+                        originalValue: null,
+                        originalRawValue: '',
+                        originalStatus: 'not_extracted',
+                      };
 
                       return (
                         <td
                           key={ret.id}
-                          onClick={() => {
-                            if (fieldObj) {
-                              onInspectField(fieldObj, ret.metadata.financialYear, ret.id);
-                            }
-                          }}
+                          onClick={() => onInspectField(inspectField, ret.metadata.financialYear, ret.id)}
                           title={
                             displayMode === 'detailed' && fieldObj
                               ? `Click to inspect HTML source (${cell.sourceId}) or apply manual correction`
                               : fieldObj
                               ? 'Click to view or override figure'
-                              : undefined
+                              : 'Information is missing. Click to enter it manually.'
                           }
-                          className={`px-3 py-2 text-right font-mono-num whitespace-nowrap ${
-                            fieldObj ? 'cursor-pointer hover:bg-sky-50/60' : ''
-                          }`}
+                          className="cursor-pointer px-3 py-2 text-right font-mono-num whitespace-nowrap hover:bg-sky-50/60"
                         >
                           {cell.value !== null ? (
                             <span className={isModified ? 'text-sky-700 underline decoration-dotted' : ''}>
