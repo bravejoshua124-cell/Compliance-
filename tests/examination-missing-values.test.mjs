@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExternalVarianceAnalysis } from '../src/engine/riskAndValidationEngine.ts';
 import { buildCashFlowStatements, buildChangesInEquity, buildOpeningClosingChecks } from '../src/engine/financialStatementsEngine.ts';
+import { areConsecutiveFinancialYears } from '../src/engine/comparativeEngine.ts';
 
 function field(key, value) {
   return {
@@ -423,4 +424,12 @@ test('non-consecutive uploaded years are not treated as adjacent comparative per
   assert.equal(statement.lines.find((line) => line.id === 'cf_wc_missing').basis, 'Requires supporting information');
   assert.ok(statement.warnings.some((warning) => warning.includes('immediately preceding financial year')));
   assert.deepEqual(buildOpeningClosingChecks([previous, later]), []);
+});
+
+
+test('financial-year adjacency recognises gaps in selected return snapshots', () => {
+  assert.equal(areConsecutiveFinancialYears('2022/23', '2023/24'), true);
+  assert.equal(areConsecutiveFinancialYears('2022/23', '2024/25'), false);
+  assert.equal(areConsecutiveFinancialYears('2023', '2024'), true);
+  assert.equal(areConsecutiveFinancialYears('Unknown FY', '2024/25'), false);
 });
