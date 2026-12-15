@@ -267,6 +267,7 @@ export type CashFlowValueBasis =
   | 'Reported'
   | 'Calculated'
   | 'Estimated'
+  | 'Officer-provided'
   | 'Not available'
   | 'Requires supporting information';
 
