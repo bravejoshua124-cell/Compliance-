@@ -506,7 +506,7 @@ export function buildCashFlowStatements(
         section: 'Investing Activities',
         label: 'Net Cash Used in Investing Activities (Estimated / Partial)',
         amount: netInvestingCashFlow,
-        basis: netInvestingCashFlow !== null ? 'Estimated' : 'Not available',
+        basis: netInvestingCashFlow !== null ? 'Calculated' : 'Not available',
         assumptionNote: 'Sch. 2 additions/disposals only',
         isSubtotal: true,
       });
@@ -745,12 +745,6 @@ export function buildCashFlowStatements(
     if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
       taxBasis = taxPaidCash !== null ? 'Officer-provided' : 'Not available';
       taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
-    }
-
-    taxPaidCash = applyManualCashFlowValue(fy, 'cf_tax_paid', taxPaidCash);
-    if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
-      taxBasis = taxPaidCash !== null ? 'Officer-provided' : 'Not available';
-      taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
       for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
         if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
       }
@@ -836,7 +830,7 @@ export function buildCashFlowStatements(
       assumptionNote: ppeNote || 'Gross PPE unavailable',
     });
 
-    const disposalCash = applyManualCashFlowValue(fy, 'cf_inv_disp', s2Disp !== null && s2Disp !== 0 ? s2Disp : null);
+    const disposalCash = applyManualCashFlowValue(fy, 'cf_inv_disp', s2Disp !== null ? s2Disp : null);
     if ((s2Disp !== null && s2Disp !== 0) || manualCashFlowEntry(fy, 'cf_inv_disp')) {
       lines.push({
         id: 'cf_inv_disp',
@@ -848,7 +842,7 @@ export function buildCashFlowStatements(
       });
     }
 
-    const investmentCash = applyManualCashFlowValue(fy, 'cf_inv_invest', dInvst !== null && dInvst !== 0 ? Number((-dInvst).toFixed(2)) : null);
+    const investmentCash = applyManualCashFlowValue(fy, 'cf_inv_invest', dInvst !== null ? Number((-dInvst).toFixed(2)) : null);
     if ((dInvst !== null && dInvst !== 0) || manualCashFlowEntry(fy, 'cf_inv_invest')) {
       lines.push({
         id: 'cf_inv_invest',
