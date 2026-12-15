@@ -558,7 +558,7 @@ export function buildCashFlowStatements(
         section: 'Financing Activities',
         label: 'Net Cash from Financing Activities',
         amount: netFinancingCashFlow,
-        basis: netFinancingCashFlow !== null ? (manualCashFlowEntry(fy, 'cf_fin_sc') || manualCashFlowEntry(fy, 'cf_fin_loans') || manualCashFlowEntry(fy, 'cf_fin_div') || ((dSc === 0 || dSc === null) && (dLoan === 0 || dLoan === null) && (calculatedDivCash === 0 || calculatedDivCash === null)) ? 'Calculated' : 'Estimated') : 'Not available',
+        basis: netFinancingCashFlow !== null ? ((dSc !== null && dSc !== 0 && !manualCashFlowEntry(fy, 'cf_fin_sc')) || (dLoan !== null && dLoan !== 0 && !manualCashFlowEntry(fy, 'cf_fin_loans')) || (calculatedDivCash !== null && calculatedDivCash !== 0 && !manualCashFlowEntry(fy, 'cf_fin_div')) ? 'Estimated' : 'Calculated') : 'Not available',
         assumptionNote: 'Net financing cash flow requires verified share capital, loan and dividend cash movements.',
         isSubtotal: true,
       });
