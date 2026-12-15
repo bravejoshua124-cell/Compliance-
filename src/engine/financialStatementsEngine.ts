@@ -497,17 +497,26 @@ export function buildCashFlowStatements(
           assumptionNote: manualCashFlowEntry(fy, 'cf_inv_disp')?.note || 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
         });
       }
+      if (hasS2Add && s2Add !== 0 && !manualCashFlowEntry(fy, 'cf_inv_ppe')) {
+        warnings.push('Schedule 2 PPE additions are an estimated cash outflow; verify payment and timing.');
+      }
+      if (hasS2Disp && s2Disp !== 0 && !manualCashFlowEntry(fy, 'cf_inv_disp')) {
+        warnings.push('Schedule 2 disposal amount is not verified cash proceeds; obtain sale and receipt evidence.');
+      }
       netInvestingCashFlow =
         s2AddCash !== null && s2DispCash !== null
           ? Number((s2AddCash + s2DispCash).toFixed(2))
           : null;
+      const firstYearInvestingEstimated =
+        (hasS2Add && s2Add !== 0 && !manualCashFlowEntry(fy, 'cf_inv_ppe')) ||
+        (hasS2Disp && s2Disp !== 0 && !manualCashFlowEntry(fy, 'cf_inv_disp'));
       lines.push({
         id: 'cf_net_inv',
         section: 'Investing Activities',
         label: 'Net Cash Used in Investing Activities (Estimated / Partial)',
         amount: netInvestingCashFlow,
-        basis: netInvestingCashFlow !== null ? 'Calculated' : 'Not available',
-        assumptionNote: 'Sch. 2 additions/disposals only',
+        basis: netInvestingCashFlow !== null ? (firstYearInvestingEstimated ? 'Estimated' : 'Calculated') : 'Not available',
+        assumptionNote: 'Sch. 2 additions/disposals only; estimates require payment evidence.',
         isSubtotal: true,
       });
 
@@ -549,7 +558,7 @@ export function buildCashFlowStatements(
         section: 'Financing Activities',
         label: 'Net Cash from Financing Activities',
         amount: netFinancingCashFlow,
-        basis: netFinancingCashFlow !== null ? 'Calculated' : 'Not available',
+        basis: netFinancingCashFlow !== null ? (manualCashFlowEntry(fy, 'cf_fin_sc') || manualCashFlowEntry(fy, 'cf_fin_loans') || manualCashFlowEntry(fy, 'cf_fin_div') || ((dSc === 0 || dSc === null) && (dLoan === 0 || dLoan === null) && (calculatedDivCash === 0 || calculatedDivCash === null)) ? 'Calculated' : 'Estimated') : 'Not available',
         assumptionNote: 'Net financing cash flow requires verified share capital, loan and dividend cash movements.',
         isSubtotal: true,
       });
@@ -835,6 +844,9 @@ export function buildCashFlowStatements(
     });
 
     const disposalCash = applyManualCashFlowValue(fy, 'cf_inv_disp', s2Disp !== null ? s2Disp : null);
+    if (s2Disp !== null && s2Disp !== 0 && !manualCashFlowEntry(fy, 'cf_inv_disp')) {
+      warnings.push('Fixed-asset disposal amount is not verified cash proceeds; obtain sale and receipt evidence.');
+    }
     if ((s2Disp !== null && s2Disp !== 0) || manualCashFlowEntry(fy, 'cf_inv_disp')) {
       lines.push({
         id: 'cf_inv_disp',
@@ -847,6 +859,9 @@ export function buildCashFlowStatements(
     }
 
     const investmentCash = applyManualCashFlowValue(fy, 'cf_inv_invest', dInvst !== null ? Number((-dInvst).toFixed(2)) : null);
+    if (dInvst !== null && dInvst !== 0 && !manualCashFlowEntry(fy, 'cf_inv_invest')) {
+      warnings.push('Investment balance movement is an estimate; verify actual cash receipts and payments.');
+    }
     if ((dInvst !== null && dInvst !== 0) || manualCashFlowEntry(fy, 'cf_inv_invest')) {
       lines.push({
         id: 'cf_inv_invest',
@@ -868,7 +883,7 @@ export function buildCashFlowStatements(
       section: 'Investing Activities',
       label: 'Net Cash Generated from / (Used in) Investing Activities',
       amount: netInvestingCashFlow,
-      basis: netInvestingCashFlow !== null ? (ppeBasis === 'Estimated' ? 'Estimated' : 'Calculated') : 'Not available',
+      basis: netInvestingCashFlow !== null ? (ppeBasis === 'Estimated' || (s2Disp !== null && s2Disp !== 0 && !manualCashFlowEntry(fy, 'cf_inv_disp')) || (dInvst !== null && dInvst !== 0 && !manualCashFlowEntry(fy, 'cf_inv_invest')) ? 'Estimated' : 'Calculated') : 'Not available',
       assumptionNote: 'Subtotal investing cash flows',
       isSubtotal: true,
     });
@@ -902,6 +917,15 @@ export function buildCashFlowStatements(
       'cf_fin_div',
       calculatedDivCash !== null ? Number((-calculatedDivCash).toFixed(2)) : null
     );
+    if (dSc !== null && dSc !== 0 && !manualCashFlowEntry(fy, 'cf_fin_sc')) {
+      warnings.push('Share capital balance movement is an estimate; verify actual cash receipts and non-cash movements.');
+    }
+    if (dLoan !== null && dLoan !== 0 && !manualCashFlowEntry(fy, 'cf_fin_loans')) {
+      warnings.push('Loan balance movement is an estimate; verify drawdowns and repayments.');
+    }
+    if (calculatedDivCash !== null && calculatedDivCash !== 0 && !manualCashFlowEntry(fy, 'cf_fin_div')) {
+      warnings.push('Dividend provision movement is an estimate; verify actual dividend payments.');
+    }
 
     lines.push({
       id: 'cf_fin_sc',
