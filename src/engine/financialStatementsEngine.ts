@@ -812,7 +812,7 @@ export function buildCashFlowStatements(
       taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
       if (taxPaidCash !== null) {
         for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
-          if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
+          if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed') || warnings[warningIndex].startsWith('Income tax cash payment requires verification.')) warnings.splice(warningIndex, 1);
         }
       } else if (!warnings.some((warning) => warning.startsWith('Tax cash outflow unconfirmed'))) {
         warnings.push('Tax cash outflow remains unavailable after officer review.');
