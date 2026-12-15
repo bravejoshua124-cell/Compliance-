@@ -1099,7 +1099,10 @@ export function buildChangesInEquity(
     const repCloseOtherRes = deriveOtherReserves(cv);
 
     const profitForYear = manualEquityValue(fy, 'Retained Earnings:Profit / (Loss) After Tax for the Year', cv('prftLossProfitAfterTax'));
-    const dividendsDeclared = manualEquityValue(fy, 'Retained Earnings:Dividends Declared / Proposed', cv('prftLossPropsdDividend'));
+    const dividendEntry = manualEntries.find((entry) => entry.statementType === 'Changes in Equity' && entry.financialYear === fy && entry.itemKey === 'Retained Earnings:Dividends Declared / Proposed');
+    const dividendsDeclared = dividendEntry
+      ? dividendEntry.status === 'confirmed_unavailable' ? null : -dividendEntry.value!
+      : cv('prftLossPropsdDividend');
     const plBfwd = manualEquityValue(fy, 'Retained Earnings:Opening Retained Earnings (P&L Profit Brought Forward)', cv('prftLossBalProfitBfwd'));
 
     // Share Capital opening/introduced:
@@ -1107,8 +1110,8 @@ export function buildChangesInEquity(
     const prevCloseSc = pv('srcFundTotalShareCapital');
     const openSc: number | null = manualEquityValue(fy, 'Issued Share Capital:Opening Share Capital', prev ? prevCloseSc : null);
     const scIntroduced: number | null =
-      prev && prevCloseSc !== null && repCloseSc !== null
-        ? Number((repCloseSc - prevCloseSc).toFixed(2))
+      prev && openSc !== null && repCloseSc !== null
+        ? Number((repCloseSc - openSc).toFixed(2))
         : null;
     if (!prev) {
       notes.push('Opening share capital undisclosed in Sec. E');
@@ -1120,8 +1123,8 @@ export function buildChangesInEquity(
     const prevCloseOtherRes = prev ? deriveOtherRes(pv) : null;
     const openOtherRes: number | null = manualEquityValue(fy, 'Other Reserves:Opening Other Reserves', prev ? prevCloseOtherRes : null);
     const otherResMov: number | null =
-      prev && prevCloseOtherRes !== null && repCloseOtherRes !== null
-        ? Number((repCloseOtherRes - prevCloseOtherRes).toFixed(2))
+      prev && openOtherRes !== null && repCloseOtherRes !== null
+        ? Number((repCloseOtherRes - openOtherRes).toFixed(2))
         : null;
 
     // Retained Earnings: prefer explicitly reported P&L Profit Brought Forward (prftLossBalProfitBfwd)
