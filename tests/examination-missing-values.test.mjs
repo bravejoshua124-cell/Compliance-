@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExternalVarianceAnalysis } from '../src/engine/riskAndValidationEngine.ts';
-import { buildCashFlowStatements, buildChangesInEquity } from '../src/engine/financialStatementsEngine.ts';
+import { buildCashFlowStatements, buildChangesInEquity, buildOpeningClosingChecks } from '../src/engine/financialStatementsEngine.ts';
 
 function field(key, value) {
   return {
@@ -400,4 +400,27 @@ test('Section C tax assessed is not substituted for missing Section H cash tax p
   const tax = buildCashFlowStatements([ret])[0].lines.find((line) => line.id === 'cf_tax_paid');
   assert.equal(tax.amount, null);
   assert.match(tax.assumptionNote, /Assessment is not proof of cash paid/);
+});
+
+
+test('non-consecutive uploaded years are not treated as adjacent comparative periods', () => {
+  const previous = returnRecord({
+    appFundTotalInventory: 100, appFundAcntRcvble: 50, appFundSundryCrdtrs: 40,
+    appFundTotBalAvailable: 100, srcFundTotLoanFund: 200,
+  });
+  previous.id = '2022-return';
+  previous.metadata.financialYear = '2022/23';
+  const later = returnRecord({
+    appFundTotalInventory: 150, appFundAcntRcvble: 75, appFundSundryCrdtrs: 60,
+    appFundTotBalAvailable: 120, srcFundTotLoanFund: 250,
+  });
+  later.id = '2024-return';
+  later.metadata.financialYear = '2024/25';
+
+  const statement = buildCashFlowStatements([previous, later])[1];
+  assert.equal(statement.previousFinancialYear, null);
+  assert.equal(statement.lines.find((line) => line.id === 'cf_wc_missing').amount, null);
+  assert.equal(statement.lines.find((line) => line.id === 'cf_wc_missing').basis, 'Requires supporting information');
+  assert.ok(statement.warnings.some((warning) => warning.includes('immediately preceding financial year')));
+  assert.deepEqual(buildOpeningClosingChecks([previous, later]), []);
 });
