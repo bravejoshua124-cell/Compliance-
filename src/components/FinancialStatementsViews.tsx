@@ -886,8 +886,9 @@ export const OpeningClosingChecksView: React.FC<OpeningClosingChecksViewProps> =
   if (sortedReturns.length < 2 || pivotedRows.length === 0) {
     return (
       <div className="border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-        Upload returns for at least two consecutive financial years to validate opening-to-closing
-        accounting continuity.
+        Continuity checks are generated only between adjacent financial years. The earliest uploaded
+        return is the baseline; no movement is inferred across missing intervening years. Upload the
+        intervening return or verify the opening balances from independent records.
       </div>
     );
   }
@@ -975,8 +976,8 @@ export const OpeningClosingChecksView: React.FC<OpeningClosingChecksViewProps> =
           ))}
         </div>
         <span className="text-slate-500">
-          Missing balances are never treated as zero; base years without prior closing show
-          INSUFFICIENT DATA.
+          Missing balances are never treated as zero. The first uploaded year is a baseline; gaps
+          between uploaded financial years are not treated as year-on-year movements.
         </span>
       </div>
 
