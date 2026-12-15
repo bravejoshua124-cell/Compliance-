@@ -46,9 +46,8 @@ const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
 ]);
 
 const MANUAL_CASH_FLOW_INPUT_ROW_IDS = new Set([
-  'cf_tax_paid_single', 'cf_inv_s2_add', 'cf_inv_s2_disp',
-  'cf_fin_shares', 'cf_fin_loans', 'cf_fin_div',
-  'cf_tax_paid', 'cf_inv_ppe', 'cf_inv_disp', 'cf_inv_invest', 'cf_fin_sc',
+  'cf_tax_paid', 'cf_inv_ppe', 'cf_inv_disp', 'cf_inv_invest',
+  'cf_fin_sc', 'cf_fin_loans', 'cf_fin_div',
 ]);
 
 function formatAccountingUgx(val: number | null): string {
