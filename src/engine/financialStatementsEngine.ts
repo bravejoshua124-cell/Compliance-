@@ -558,7 +558,7 @@ export function buildCashFlowStatements(
         section: 'Financing Activities',
         label: 'Net Cash from Financing Activities',
         amount: netFinancingCashFlow,
-        basis: netFinancingCashFlow !== null ? ((dSc !== null && dSc !== 0 && !manualCashFlowEntry(fy, 'cf_fin_sc')) || (dLoan !== null && dLoan !== 0 && !manualCashFlowEntry(fy, 'cf_fin_loans')) || (calculatedDivCash !== null && calculatedDivCash !== 0 && !manualCashFlowEntry(fy, 'cf_fin_div')) ? 'Estimated' : 'Calculated') : 'Not available',
+        basis: netFinancingCashFlow !== null ? 'Calculated' : 'Not available',
         assumptionNote: 'Net financing cash flow requires verified share capital, loan and dividend cash movements.',
         isSubtotal: true,
       });
@@ -962,7 +962,7 @@ export function buildCashFlowStatements(
       section: 'Financing Activities',
       label: 'Net Cash Generated from / (Used in) Financing Activities',
       amount: netFinancingCashFlow,
-      basis: netFinancingCashFlow !== null ? 'Calculated' : 'Not available',
+      basis: netFinancingCashFlow !== null ? ((dSc !== null && dSc !== 0 && !manualCashFlowEntry(fy, 'cf_fin_sc')) || (dLoan !== null && dLoan !== 0 && !manualCashFlowEntry(fy, 'cf_fin_loans')) || (calculatedDivCash !== null && calculatedDivCash !== 0 && !manualCashFlowEntry(fy, 'cf_fin_div')) ? 'Estimated' : 'Calculated') : 'Not available',
       assumptionNote: 'Subtotal financing cash flows',
       isSubtotal: true,
     });
