@@ -386,7 +386,10 @@ export function buildCashFlowStatements(
 
     const fy = curr.metadata.financialYear;
     const prevFy = prev ? prev.metadata.financialYear : null;
-    const snapshotInitialYear = i === 0 && examinationProfile?.returnHistory === 'snapshot_initial_year';
+    const snapshotInitialYear = i === 0 && (
+      examinationProfile?.returnHistory === 'snapshot_initial_year' ||
+      examinationProfile?.returnHistory === 'first_return_ever'
+    );
     const lines: CashFlowLineItem[] = [];
     const warnings: string[] = [];
 
@@ -491,7 +494,9 @@ export function buildCashFlowStatements(
         amount: null,
         basis: snapshotInitialYear ? 'Not applicable' : 'Requires supporting information',
         assumptionNote: snapshotInitialYear
-          ? 'Initial year in the examination dataset. No preceding return is in scope, so year-on-year movements are not assessed; this does not establish the taxpayer’s commencement date.'
+          ? examinationProfile?.returnHistory === 'first_return_ever'
+            ? 'First year of operations as classified in the verified taxpayer profile. No preceding operating year is available for a year-on-year movement; opening balances at commencement still require evidence.'
+            : 'Initial year in the examination dataset. No preceding return is in scope, so year-on-year movements are not assessed; this does not establish the taxpayer’s commencement date.'
           : skippedComparativeYear
             ? 'The immediately preceding financial year is not included in the uploaded dataset.'
             : 'No preceding Balance Sheet is included in the examination dataset.',
