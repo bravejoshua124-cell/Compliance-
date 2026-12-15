@@ -156,7 +156,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                     <span>{isComplete ? 'Reconciled' : stmt.baselinePeriod ? 'Examination baseline' : 'Incomplete — review required'}</span>
                   </div>
                   {stmt.baselinePeriod && (
-                    <p className="text-[11px] leading-relaxed text-sky-900">No earlier return is included in this examination snapshot. Comparative working-capital movements and opening cash are not assessed for this baseline; this does not mean the business commenced in this year.</p>
+                    <p className="text-[11px] leading-relaxed text-sky-900">This is the baseline period for the analysis. No preceding return is available for year-on-year movements; opening balances are not assumed to be nil and should be supported where relevant.</p>
                   )}
                   {stmt.warnings.length > 0 ? (
                     <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-amber-900">
