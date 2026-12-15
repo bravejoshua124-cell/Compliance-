@@ -28,6 +28,7 @@ import { ManualStatementEntryControl } from './ManualStatementEntryControl';
 
 const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
   'cf_op_before_wc',
+  'cf_wc_missing',
   'cf_depr',
   'cf_disp_gl',
   'cf_ufx',
