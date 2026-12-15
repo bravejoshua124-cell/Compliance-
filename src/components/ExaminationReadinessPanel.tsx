@@ -59,6 +59,7 @@ export const ExaminationReadinessPanel: React.FC<Props> = ({ workspace, onSave }
               <option value="">Select after verification</option>
               <option value="first_return_ever">First return ever — business commenced in this period</option>
               <option value="first_return_available">First return supplied — earlier returns/history may exist</option>
+              <option value="snapshot_initial_year">Initial year in this examination snapshot — no prior year supplied</option>
               <option value="continuing">Continuing taxpayer — prior returns expected</option>
             </select>
           </label>
@@ -79,7 +80,12 @@ export const ExaminationReadinessPanel: React.FC<Props> = ({ workspace, onSave }
         )}
         {profile.returnHistory === 'first_return_available' && (
           <div className="border-l-2 border-amber-500 bg-amber-50 p-3 text-xs text-amber-900">
-            Do not treat missing prior returns as a new-business exemption. Obtain earlier returns or document why they are unavailable.
+            Earlier returns may exist outside the uploaded set. Do not infer that the taxpayer commenced operations in the first supplied year; request or document the unavailable history.
+          </div>
+        )}
+        {profile.returnHistory === 'snapshot_initial_year' && (
+          <div className="border-l-2 border-sky-500 bg-sky-50 p-3 text-xs text-sky-900">
+            The earliest uploaded return is the baseline for this examination only. Prior-year comparative movements and opening-to-prior-closing checks are outside the uploaded scope and will be shown as not applicable for this baseline. This selection does not establish the taxpayer’s actual commencement date or make opening balances nil.
           </div>
         )}
         <div>
