@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { formatUgx } from '../engine/comparativeEngine';
+import { areConsecutiveFinancialYears, formatUgx } from '../engine/comparativeEngine';
 import type { DashboardYearIndicators } from '../engine/comparativeEngine';
 
 interface SeriesDef {
@@ -179,7 +179,14 @@ const FinancialChartCard: React.FC<MiniChartProps> = ({
 
                   const pathD =
                     pts.length > 1
-                      ? pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
+                      ? pts.map((p, idx) => {
+                          const previousPoint = pts[idx - 1];
+                          const canConnect =
+                            previousPoint !== undefined &&
+                            p.yi === previousPoint.yi + 1 &&
+                            areConsecutiveFinancialYears(years[previousPoint.yi], years[p.yi]);
+                          return `${canConnect ? 'L' : 'M'} ${p.x} ${p.y}`;
+                        }).join(' ')
                       : '';
 
                   return (
@@ -260,9 +267,18 @@ export const TrendChartsGrid: React.FC<{ indicators: DashboardYearIndicators[] }
   indicators,
 }) => {
   const years = indicators.map((i) => i.financialYear);
+  const hasSkippedFinancialYears = indicators.some((item, index) =>
+    index > 0 && !areConsecutiveFinancialYears(indicators[index - 1].financialYear, item.financialYear)
+  );
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="space-y-4">
+      {hasSkippedFinancialYears && (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs leading-relaxed text-sky-900">
+          The uploaded returns contain gaps between financial years. Charts show the selected return snapshots only; omitted years are not interpolated or annualised, and line charts break across those gaps.
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <FinancialChartCard
         title="Sales & Gross Profit Trend"
         subtitle="Turnover vs Gross Profit across extracted returns (UGX)"
@@ -383,6 +399,7 @@ export const TrendChartsGrid: React.FC<{ indicators: DashboardYearIndicators[] }
           },
         ]}
       />
+      </div>
     </div>
   );
 };
