@@ -95,6 +95,26 @@ test('browser-style HTML parser extracts metadata, source IDs and schedule value
   assert.equal(parsed.fields.profitLossBeforeTax.sourceFile,'synthetic-return.html');
 });
 
+test('URA dynamic schedules decode hidden row payloads and TD-based column headings', () => {
+  const schedule = '<table id="plantMachineryTbl">' +
+    '<tr><td>S.No.</td><td>Item(A)</td><td>Item Description(B)</td><td>Date of first use(C)</td><td>Location(D)</td><td>Area(E)</td><td>Cost(F)</td></tr>' +
+    '<tr><td>Class I</td><td>Class II</td><td>Class III</td><td>Class IV</td></tr>' +
+    '<tr><td>1</td><td>PLANT AND MACHINERY USED IN FARMING, MANUFACTURING OR MINING.</td><td>Test machine</td><td>08/09/2023</td><td>Outside a radius of 50km from Kampala</td><td>Mbarara</td><td>1,250,000.00</td>' +
+    '<input type="hidden" id="id_plantMachineryTbl_1" name="plantMachineryTbl_1" value="plantMachItem****PMFARM@@plantMachItemDesc****Test machine@@plantMachDateOfFirstUse****08/09/2023@@plantMachLocation****OUT50KMP@@plantMachArea****Mbarara@@plantMachCost****1,250,000.00@@"></tr>' +
+    '</table>';
+  const html = fixtureHtml.replace('</body></html>', '<h3>Schedule 2: Wear and Tear</h3>' + schedule + '</body></html>');
+  const parsed = parseUraHtmlString(html, 'serialized-schedule.html', html.length, fixtureParser());
+  const table = parsed.wearAndTearSubSchedules.find((item) => item.tableId === 'plantMachineryTbl');
+  assert.ok(table);
+  assert.equal(table.headers[0], 'S.No.');
+  assert.equal(table.headers[2], 'Item Description(B)');
+  assert.equal(table.hasRows, true);
+  assert.equal(table.rows[0]['Item Description(B)'], 'Test machine');
+  assert.equal(table.sourceRows?.[0].sourceId, 'id_plantMachineryTbl_1');
+  assert.equal(table.sourceRows?.[0].fields.plantMachCost, '1,250,000.00');
+  assert.equal(table.sourceRows?.[0].fields.plantMachLocation, 'OUT50KMP');
+});
+
 test('Excel export contains 11 standard sheets and optional audit trail sheets', async () => {
   const parsed=parseUraHtmlString(fixtureHtml,'synthetic-return.html',fixtureHtml.length,fixtureParser());
   const workspace={id:'synthetic-workspace',tin:'SYNTHETIC-TIN',name:'SYNTHETIC TEST ENTITY',
