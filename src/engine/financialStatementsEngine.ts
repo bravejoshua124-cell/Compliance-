@@ -253,11 +253,11 @@ export function buildPivotedOpeningClosingRows(
           previousClosingBalance: null,
           currentOpeningBalance: openVal,
           difference: null,
-          status: 'INSUFFICIENT DATA',
+          status: 'NOT APPLICABLE',
           displayText:
             openVal !== null
-              ? `INSUFFICIENT DATA | Open: ${formatUgx(openVal)} (Prior closing N/A)`
-              : 'INSUFFICIENT DATA | Open: N/A (Prior closing N/A)',
+              ? `BASELINE | Open: ${formatUgx(openVal)} | No preceding return in uploaded set`
+              : 'BASELINE | No preceding return in uploaded set',
         };
       } else {
         const prevRet = sortedReturns[idx - 1];
