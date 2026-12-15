@@ -605,11 +605,66 @@ function extractGenericDynamicTable(
 
   const trs = Array.from(table.querySelectorAll('tr'));
   let headers: string[] = [];
+  let headerRowIndex = -1;
+  let secondaryHeaderRowIndex = -1;
   const rows: Array<Record<string, string>> = [];
   const totals: DynamicTableRecord['totals'] = [];
   const sourceRows: NonNullable<DynamicTableRecord['sourceRows']> = [];
 
-  for (const tr of trs) {
+  // Find the first heading row. Older eTax templates use TD, not TH, for headings.
+  for (let i = 0; i < trs.length; i++) {
+    const tr = trs[i];
+    const hasEncodedPayload = Array.from(tr.querySelectorAll('input')).some(
+      (inp) =>
+        (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+        getInputValueAttr(inp).includes('****')
+    );
+    if (hasEncodedPayload) continue;
+    const cells = Array.from(tr.querySelectorAll('th, td'));
+    if (cells.length === 0) continue;
+    const candidate = cells.map((cell) => cleanText(cell.textContent));
+    const hasNumericCell = candidate.some((cell) => parseNumericValue(cell).value !== null);
+    if (hasNumericCell || !candidate.some(Boolean)) continue;
+
+    const nextTr = trs[i + 1];
+    const nextCells = nextTr ? Array.from(nextTr.querySelectorAll('th, td')) : [];
+    const nextHasPayload = nextTr
+      ? Array.from(nextTr.querySelectorAll('input')).some(
+          (inp) =>
+            (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+            getInputValueAttr(inp).includes('****')
+        )
+      : false;
+    const nextCandidate = nextCells.map((cell) => cleanText(cell.textContent));
+    const nextIsSubheading =
+      !nextHasPayload &&
+      nextCells.length > 0 &&
+      nextCandidate.every((cell) => cell && parseNumericValue(cell).value === null);
+
+    const expanded: string[] = [];
+    let subheadingIndex = 0;
+    for (const cell of cells) {
+      const label = cleanText(cell.textContent);
+      const span = Math.max(1, Number(cell.getAttribute('colspan') || '1'));
+      if (span > 1) {
+        for (let part = 0; part < span; part++) {
+          const subLabel = nextIsSubheading ? nextCandidate[subheadingIndex] : '';
+          expanded.push(subLabel ? `${label} - ${subLabel}` : label);
+          subheadingIndex++;
+        }
+      } else {
+        expanded.push(label);
+      }
+    }
+    headers = expanded;
+    headerRowIndex = i;
+    if (nextIsSubheading) secondaryHeaderRowIndex = i + 1;
+    break;
+  }
+
+  for (let i = 0; i < trs.length; i++) {
+    if (i === headerRowIndex || i === secondaryHeaderRowIndex) continue;
+    const tr = trs[i];
     const rowTxt = cleanText(tr.textContent);
     if (!rowTxt || /not available/i.test(rowTxt)) continue;
 
@@ -620,19 +675,6 @@ function extractGenericDynamicTable(
         getInputValueAttr(inp).includes('****')
     );
     const tds = Array.from(tr.querySelectorAll('td'));
-
-    // URA eTax commonly renders schedule headings in TD elements rather than TH.
-    // Capture the first non-data row as the column headings.
-    const ths = Array.from(tr.querySelectorAll('th'));
-    if (!encodedRowInput && headers.length === 0 && (ths.length > 0 || tds.length > 0)) {
-      const headingCells = ths.length > 0 ? ths : tds;
-      const candidateHeaders = headingCells.map((cell) => cleanText(cell.textContent));
-      const hasNumericCell = candidateHeaders.some((cell) => parseNumericValue(cell).value !== null);
-      if (!hasNumericCell && candidateHeaders.some(Boolean)) {
-        headers = candidateHeaders;
-        continue;
-      }
-    }
 
     const totalInputs = Array.from(tr.querySelectorAll('input[id^="total_"], input[id^="in_"]'));
     if (!encodedRowInput && (totalInputs.length > 0 || /^total\b/i.test(rowTxt))) {
@@ -655,18 +697,19 @@ function extractGenericDynamicTable(
     if (tds.length === 0) continue;
     const rowObj: Record<string, string> = {};
     let hasMeaningful = false;
-    tds.forEach((td, i) => {
+    tds.forEach((td, cellIndex) => {
       const visibleInp = td.querySelector('input:not([type="hidden"]):not([type="button"])') as HTMLInputElement | null;
       const val = visibleInp ? cleanText(getInputValueAttr(visibleInp)) : cleanText(td.textContent);
-      const colName = headers[i] || `Col ${i + 1}`;
+      const colName = headers[cellIndex] || `Col ${cellIndex + 1}`;
       if (val) {
         rowObj[colName] = val;
         hasMeaningful = true;
       }
     });
 
-    // Saved URA returns serialise each dynamic schedule row in a hidden input.
-    // Retain the decoded source fields even when the visible cells are incomplete.
+    // URA serialises dynamic schedule rows in hidden id_<tableId>_<row> inputs.
+    // Keep the decoded payload separately from display cells so the exact source
+    // field names/codes remain available for audit and future field-level mapping.
     if (encodedRowInput) {
       const sourceFields = parseEncodedDynamicField(getInputValueAttr(encodedRowInput));
       sourceRows.push({
@@ -696,7 +739,6 @@ function extractGenericDynamicTable(
     hasRows: rows.length > 0 || sourceRows.length > 0,
   };
 }
-
 function findMetadataCellValue(doc: Document, labelPatterns: RegExp[]): string {
   const tds = Array.from(doc.querySelectorAll('td, th'));
   for (let i = 0; i < tds.length; i++) {
