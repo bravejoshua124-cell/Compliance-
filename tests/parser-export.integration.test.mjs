@@ -162,3 +162,93 @@ test('parser reports unmatched and blank fields as extraction warnings', () => {
   const parsed = parseUraHtmlString(html, 'blank-return.html', html.length, fixtureParser());
   assert.ok(parsed.extractionWarnings.some((warning) => warning.includes('blank values')));
 });
+
+
+test('2023 URA return template: three plant assets and grouped depreciation headers are retained', () => {
+  const encoded = (id, description, cost, cls) =>
+    'plantMachItem****' + id + '@@plantMachItemDesc****' + description +
+    '@@plantMachDateOfFirstUse****15/08/2023@@plantMachLocation****OUT50KMP' +
+    '@@plantMachArea****Mbarara@@plantMachCost****' + cost +
+    '@@plantMachAutoCalculate****N@@plantMachInitialAllow****0.00' +
+    '@@plantMachClass****' + (cls === 'I' ? cost : '0.00') +
+    '@@plantMachClass2****' + (cls === 'II' ? cost : '0.00') +
+    '@@plantMachClass3****0.00@@plantMachClass4****0.00@@';
+  const assets = [
+    ['PLANT', 'Synthetic moulding machine', '189,945,000.00', 'II'],
+    ['PLANT', 'Synthetic drainage machine', '3,346,000.00', 'II'],
+    ['OFFICE', 'Synthetic office furniture', '1,250,000.00', 'III'],
+  ];
+  const assetRows = assets.map((a, i) =>
+    '<tr><td>' + (i + 1) + '</td><td>' + a[0] + '</td><td>' + a[1] +
+    '</td><td>15/08/2023</td><td>Outside Kampala radius</td><td>Mbarara</td><td>' +
+    a[2] + '</td><td>N</td><td>0.00</td><td>' + (a[3] === 'I' ? a[2] : '0.00') +
+    '</td><td>' + (a[3] === 'II' ? a[2] : '0.00') + '</td><td>' +
+    (a[3] === 'III' ? a[2] : '0.00') + '</td><td>0.00</td><td><input type="hidden" id="id_plantMachineryTbl_' +
+    (i + 1) + '" name="plantMachineryTbl_' + (i + 1) + '" value="' +
+    encoded(a[0], a[1], a[2], a[3]) + '"></td></tr>'
+  ).join('');
+  const plant = '<table id="plantMachineryTbl"><tr>' +
+    '<td rowspan="2">S.No.</td><td rowspan="2">Item(A)</td><td rowspan="2">Item Description(B)</td>' +
+    '<td rowspan="2">Date of first use(C)</td><td rowspan="2">Location(D)</td><td rowspan="2">Area(E)</td>' +
+    '<td rowspan="2">Cost(F)</td><td rowspan="2">Auto Calculate(G)</td><td rowspan="2">Initial allowance(H)</td>' +
+    '<td colspan="4">Qualifying expenditure for Depreciation (F)=D-E</td></tr>' +
+    '<tr><td>Class I</td><td>Class II</td><td>Class III</td><td>Class IV</td></tr>' +
+    assetRows + '</table>';
+  const html = fixtureHtml.replace('</body></html>', plant + '</body></html>');
+  const parsed = parseUraHtmlString(html, 'synthetic-2023-template.html', html.length, fixtureParser());
+  const table = parsed.wearAndTearSubSchedules.find((item) => item.tableId === 'plantMachineryTbl');
+  assert.ok(table);
+  assert.equal(table.headers.length, 13);
+  assert.equal(table.headers[10], 'Qualifying expenditure for Depreciation (F)=D-E - Class II');
+  assert.equal(table.rows.length, 3);
+  assert.equal(table.sourceRows.length, 3);
+  assert.equal(table.sourceRows[0].sourceId, 'id_plantMachineryTbl_1');
+  assert.equal(table.sourceRows[2].fields.plantMachCost, '1,250,000.00');
+  assert.equal(table.rows[1]['Item Description(B)'], 'Synthetic drainage machine');
+});
+
+test('2023 URA return template: rent schedule expands tenancy dates and preserves source payload', () => {
+  const rent = '<table id="rentPaidDtl"><tr>' +
+    '<td rowspan="2">S.No.</td><td rowspan="2">TIN of Landlord if available</td>' +
+    '<td rowspan="2">Name of Landlord</td><td rowspan="2">Location of Premises</td>' +
+    '<td colspan="2">Period of Tenancy</td><td rowspan="2">Gross Rent paid payable</td></tr>' +
+    '<tr><td>From</td><td>To</td></tr>' +
+    '<tr><td>1</td><td>1000000000</td><td>SYNTHETIC LANDLORD</td><td>MBARARA</td>' +
+    '<td>01/07/2023</td><td>30/06/2024</td><td>6,000,000.00</td>' +
+    '<td><input type="hidden" id="id_rentPaidDtl_1" name="rentPaidDtl_1" value="' +
+    'landLordTin****1000000000@@landLordName****SYNTHETIC LANDLORD@@premiseLocation****MBARARA' +
+    '@@tenancyPeriodFrom****01/07/2023@@tenancyPeriodTo****30/06/2024@@rentPaid****6,000,000.00@@"></td></tr>' +
+    '</table>';
+  const html = fixtureHtml.replace('</body></html>', rent + '</body></html>');
+  const parsed = parseUraHtmlString(html, 'synthetic-2023-rent.html', html.length, fixtureParser());
+  const table = parsed.dynamicTables.find((item) => item.tableId === 'rentPaidDtl');
+  assert.ok(table);
+  assert.equal(table.headers[4], 'Period of Tenancy - From');
+  assert.equal(table.headers[5], 'Period of Tenancy - To');
+  assert.equal(table.rows.length, 1);
+  assert.equal(table.rows[0]['Name of Landlord'], 'SYNTHETIC LANDLORD');
+  assert.equal(table.rows[0]['Gross Rent paid payable'], '6,000,000.00');
+  assert.equal(table.sourceRows[0].fields.tenancyPeriodTo, '30/06/2024');
+});
+
+test('empty URA schedules marked Not Available remain empty rather than becoming zero-value records', () => {
+  const emptyTables = [
+    ['bankAccDtls', 7], ['withholdingTaxTbl', 11], ['tradingDtlsTbl', 8],
+    ['manufactureDtlsTbl', 11], ['industrialBuildingTbl', 11],
+    ['depcIntangibleAssestsTbl', 8], ['hortiPlantConstnTbl', 7],
+  ].map(([id, columns]) =>
+    '<table id="' + id + '"><tr>' +
+    Array.from({ length: columns }, (_, i) => '<td>Column ' + (i + 1) + '</td>').join('') +
+    '</tr><tr><td colspan="' + columns + '">Not Available</td></tr></table>'
+  ).join('');
+  const html = fixtureHtml.replace('</body></html>', emptyTables + '</body></html>');
+  const parsed = parseUraHtmlString(html, 'synthetic-2023-empty-schedules.html', html.length, fixtureParser());
+  for (const id of ['bankAccDtls', 'withholdingTaxTbl', 'tradingDtlsTbl', 'manufactureDtlsTbl',
+    'industrialBuildingTbl', 'depcIntangibleAssestsTbl', 'hortiPlantConstnTbl']) {
+    const table = parsed.dynamicTables.find((item) => item.tableId === id);
+    assert.ok(table, 'expected schedule ' + id);
+    assert.equal(table.hasRows, false, id + ' should remain empty');
+    assert.equal(table.rows.length, 0, id + ' should not create a synthetic row');
+    assert.equal(table.sourceRows.length, 0, id + ' should not create source rows');
+  }
+});
