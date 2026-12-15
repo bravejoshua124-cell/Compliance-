@@ -45,8 +45,8 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: 'Examination', exact: true }).click();
     await page.getByRole('button', { name: 'Statement of Cash Flows' }).click();
     await expect(page.getByRole('heading', { name: /Statement of Cash Flows \(Indirect Method/i })).toBeVisible();
-    await expect(page.getByText('Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative proxy, not confirmed cash movement.')).toBeVisible();
-    await expect(page.getByText('Est.', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/Reported values come from the filed return/)).toBeVisible();
+    await expect(page.getByText(/Est\. · verify cash movement/).first()).toBeVisible();
     await expect(page.getByText('Assumptions & Notes')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/cash-flow-clean.png', fullPage: true });
 

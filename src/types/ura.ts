@@ -275,7 +275,8 @@ export type CashFlowValueBasis =
   | 'Estimated'
   | 'Officer-provided'
   | 'Not available'
-  | 'Requires supporting information';
+  | 'Requires supporting information'
+  | 'Not applicable';
 
 export interface CashFlowLineItem {
   id: string;
@@ -300,6 +301,8 @@ export interface CashFlowStatement {
     | 'Draft / Partial — Requires Supporting Information'
     | 'Insufficient Data';
   warnings: string[];
+  /** True when the earliest uploaded period is classified as an examination snapshot baseline. */
+  baselinePeriod?: boolean;
   lines: CashFlowLineItem[];
   netOperatingCashFlow: number | null;
   netInvestingCashFlow: number | null;
@@ -503,7 +506,7 @@ export interface ManualStatementEntry {
   updatedAt: string;
 }
 
-export type ReturnHistoryClassification = 'first_return_ever' | 'first_return_available' | 'continuing';
+export type ReturnHistoryClassification = 'first_return_ever' | 'first_return_available' | 'continuing' | 'snapshot_initial_year';
 
 export type ReadinessItemStatus =
   | 'not_assessed'

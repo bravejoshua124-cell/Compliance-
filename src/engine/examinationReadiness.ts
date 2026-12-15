@@ -45,13 +45,13 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
   const outstandingItems = items.filter((item) => item.status === 'not_assessed' || item.status === 'manual_entry_required' || !item.note.trim()).length;
   const unavailableItems = items.filter((item) => item.status === 'confirmed_unavailable').length;
   const notApplicableItems = items.filter((item) => item.status === 'not_applicable').length;
-  const firstReturnBaseline = profile?.returnHistory === 'first_return_ever';
+  const firstReturnBaseline = profile?.returnHistory === 'first_return_ever' || profile?.returnHistory === 'snapshot_initial_year';
   const hasReturns = workspace.returns.length > 0;
   let status: ExaminationReadinessStatus = 'Not assessed';
 
   if (missingProfileDetails.length > 0 || !hasReturns || outstandingItems > 0) {
     status = 'Insufficient information';
-  } else if (unavailableItems > 0 || profile?.returnHistory === 'first_return_available') {
+  } else if (unavailableItems > 0 || profile?.returnHistory === 'first_return_available' || profile?.returnHistory === 'snapshot_initial_year') {
     status = 'Ready with limitations';
   } else {
     status = 'Ready for examination';
@@ -66,7 +66,9 @@ export function buildExaminationReadiness(workspace: TaxpayerWorkspace): Examina
         ? 'First return supplied — earlier history may exist'
         : profile?.returnHistory === 'continuing'
           ? 'Continuing taxpayer'
-          : 'Return history not confirmed',
+          : profile?.returnHistory === 'snapshot_initial_year'
+            ? 'Initial year in examination snapshot — earlier operations not determined'
+            : 'Return history not confirmed',
     assessedItems,
     outstandingItems,
     unavailableItems,

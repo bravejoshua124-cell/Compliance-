@@ -28,6 +28,7 @@ import { ManualStatementEntryControl } from './ManualStatementEntryControl';
 
 const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
   'cf_op_before_wc',
+  'cf_wc_missing',
   'cf_depr',
   'cf_disp_gl',
   'cf_ufx',
@@ -112,10 +113,15 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
             Operating, Investing & Financing cash flows (UGX; outflows in brackets)
           </p>
           <p className="mt-2 max-w-4xl text-[11px] leading-relaxed text-slate-600">
-            Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative proxy, not confirmed cash movement.
-            Verify estimates against bank, loan, asset-purchase and dividend records before relying on this statement.
-            {showTechnicalNotes ? ' Detailed mode shows the full basis and supporting notes.' : ' Estimated and calculated amounts are tagged in the table; Detailed Review View shows the full notes.'}
+            Reported values come from the filed return. Calculated values are derived from disclosed figures. Estimates are balance-sheet proxies, not confirmed cash movements. Section C tax assessed is not cash paid; cash tax uses Section H payment lines and excludes WHT credits.
+            {showTechnicalNotes ? ' Detailed mode shows the calculation basis and supporting notes.' : ' Estimated movements include a short explanation; Detailed Review View shows the full notes.'}
           </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
+            <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-700">Reported · filed return</span>
+            <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-slate-600">Calc. · derived</span>
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800">Est. · verify cash movement</span>
+            <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-sky-800">N/A · baseline</span>
+          </div>
         </div>
         <div className="text-xs text-slate-500">
           {statements.length} financial year{statements.length > 1 ? 's' : ''} · UGX
@@ -130,15 +136,19 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
           return (
             <div
               key={stmt.returnId}
-              className={`border p-3.5 text-xs ${
+              className={`rounded-xl border p-4 text-xs shadow-sm ${
                 isComplete
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                  : 'border-amber-300 bg-amber-50 text-amber-950'
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                  : stmt.baselinePeriod
+                    ? 'border-sky-200 bg-sky-50/70 text-sky-950'
+                    : 'border-amber-200 bg-amber-50/70 text-amber-950'
               }`}
             >
               <div className="flex items-start gap-2.5">
                 {isComplete ? (
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                ) : stmt.baselinePeriod ? (
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
                 ) : (
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                 )}
@@ -148,17 +158,20 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                       FY {stmt.financialYear}
                       {pInfo.isShort ? ` (Short Period: ${pInfo.days}d)` : ''}
                     </span>
-                    <span>{isComplete ? 'Reconciled' : 'Incomplete — review required'}</span>
+                    <span>{isComplete ? 'Reconciled' : stmt.baselinePeriod ? 'Examination baseline' : 'Incomplete — review required'}</span>
                   </div>
+                  {stmt.baselinePeriod && (
+                    <p className="text-[11px] leading-relaxed text-sky-900">This is the baseline period for the analysis. No preceding return is available for year-on-year movements; opening balances are not assumed to be nil and should be supported where relevant.</p>
+                  )}
                   {stmt.warnings.length > 0 ? (
                     <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-amber-900">
                       {stmt.warnings.map((w, i) => (
                         <li key={i}>{w}</li>
                       ))}
                     </ul>
-                  ) : (
+                  ) : isComplete ? (
                     <p className="text-[11px]">Calculated closing cash agrees with reported Balance Sheet cash within UGX 1. Verify the supporting records before relying on the result.</p>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -166,7 +179,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
         })}
       </div>
 
-      <div className="overflow-x-auto border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         {showTechnicalNotes && (
           <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
             Detailed review: scroll horizontally to inspect the basis and supporting notes.
@@ -249,16 +262,26 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                             <span className="font-sans text-[11px] italic text-slate-500">Officer reviewed — unavailable</span>
                           ) : amount !== null ? (
                             <div>
-                              <div>{formatAccountingUgx(amount)}</div>
-                              {manual ? <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div> : !showTechnicalNotes && cell?.basis === 'Estimated' ? <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est.</div> : !showTechnicalNotes && cell?.basis === 'Calculated' ? <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div> : null}
+                              <div className="font-semibold text-slate-900">{formatAccountingUgx(amount)}</div>
+                              {manual ? <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div> : !showTechnicalNotes && cell?.basis === 'Estimated' ? <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est. · verify cash movement</div> : null}
+                              {!showTechnicalNotes && cell?.basis === 'Estimated' && row.canonicalId === 'cf_fin_loans' && (
+                                <div className="mt-1 max-w-[190px] whitespace-normal text-[10px] leading-snug text-amber-800">
+                                  {amount < 0 ? 'Loan balance reduced; actual repayments are not confirmed.' : amount > 0 ? 'Loan balance increased; actual drawdowns are not confirmed.' : 'No net loan balance movement; gross cash movements may still exist.'}
+                                </div>
+                              )}
+                              {!showTechnicalNotes && cell?.basis === 'Estimated' && row.canonicalId === 'cf_inv_ppe' && (
+                                <div className="mt-1 max-w-[190px] whitespace-normal text-[10px] leading-snug text-amber-800">Asset additions are not proof of cash paid.</div>
+                              )}
                             </div>
+                          ) : cell?.basis === 'Not applicable' ? (
+                            <span className="font-sans text-[11px] font-medium text-sky-700">N/A · baseline</span>
                           ) : (
                             <span className="font-sans text-[11px] italic text-amber-700">
                               {cell?.basis === 'Requires supporting information' ? 'Review required' : cell?.basis || 'Not available'}
                             </span>
                           )}
-                          {isCalculatedTotal ? (
-                            <div className="mt-1 text-[10px] text-slate-500">Calculated by system from the underlying figures</div>
+                          {!showTechnicalNotes && isCalculatedTotal && cell?.basis === 'Calculated' ? (
+                            <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div>
                           ) : onSaveManualEntry && MANUAL_CASH_FLOW_INPUT_ROW_IDS.has(row.canonicalId) && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
                             <div className="flex justify-end">
                               <ManualStatementEntryControl
@@ -868,8 +891,9 @@ export const OpeningClosingChecksView: React.FC<OpeningClosingChecksViewProps> =
   if (sortedReturns.length < 2 || pivotedRows.length === 0) {
     return (
       <div className="border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-        Upload returns for at least two consecutive financial years to validate opening-to-closing
-        accounting continuity.
+        Continuity checks are generated only between adjacent financial years. The earliest uploaded
+        return is the baseline; no movement is inferred across missing intervening years. Upload the
+        intervening return or verify the opening balances from independent records.
       </div>
     );
   }
@@ -957,8 +981,8 @@ export const OpeningClosingChecksView: React.FC<OpeningClosingChecksViewProps> =
           ))}
         </div>
         <span className="text-slate-500">
-          Missing balances are never treated as zero; base years without prior closing show
-          INSUFFICIENT DATA.
+          Missing balances are never treated as zero. The first uploaded year is a baseline; gaps
+          between uploaded financial years are not treated as year-on-year movements.
         </span>
       </div>
 

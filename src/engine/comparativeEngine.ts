@@ -24,6 +24,17 @@ export function getEffectiveFieldStatus(field: ExtractedField | undefined): Fiel
   return field.status;
 }
 
+/** A movement can be called year-on-year only when the uploaded periods are adjacent financial years. */
+export function areConsecutiveFinancialYears(previousYear: string, currentYear: string): boolean {
+  const getStartYear = (label: string): number | null => {
+    const match = label.trim().match(/^(20\d{2})(?:\s*\/\s*(?:\d{2}|20\d{2}))?$/);
+    return match ? Number(match[1]) : null;
+  };
+  const previousStart = getStartYear(previousYear);
+  const currentStart = getStartYear(currentYear);
+  return previousStart !== null && currentStart !== null && currentStart === previousStart + 1;
+}
+
 export function sortReturnsChronologically(returns: ParsedReturn[]): ParsedReturn[] {
   return [...returns].sort((a, b) => {
     const cmp = a.metadata.sortDateIso.localeCompare(b.metadata.sortDateIso);
@@ -229,6 +240,7 @@ export function buildComparativeRows(
     for (let i = 1; i < sortedReturns.length; i++) {
       const prev = sortedReturns[i - 1];
       const curr = sortedReturns[i];
+      if (!areConsecutiveFinancialYears(prev.metadata.financialYear, curr.metadata.financialYear)) continue;
       const pVal = valuesByReturnId[prev.id];
       const cVal = valuesByReturnId[curr.id];
       consecutiveMovements.push(
@@ -325,6 +337,7 @@ export function buildComparativeOtherExpenses(sortedReturns: ParsedReturn[]): Co
     for (let i = 1; i < sortedReturns.length; i++) {
       const prev = sortedReturns[i - 1];
       const curr = sortedReturns[i];
+      if (!areConsecutiveFinancialYears(prev.metadata.financialYear, curr.metadata.financialYear)) continue;
       const pVal = valuesByReturnId[prev.id];
       const cVal = valuesByReturnId[curr.id];
       consecutiveMovements.push(

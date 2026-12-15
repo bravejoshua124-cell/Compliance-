@@ -8,8 +8,10 @@ import type {
   ManualStatementEntry,
   ReconciliationCheck,
   ReportValidationSummaryItem,
+  TaxpayerExaminationProfile,
 } from '../types/ura';
 import {
+  areConsecutiveFinancialYears,
   formatSignedUgx,
   formatUgx,
   getEffectiveFieldStatus,
@@ -96,6 +98,7 @@ export function buildOpeningClosingChecks(
     const curr = sortedReturns[i];
     const prevFy = prev.metadata.financialYear;
     const currFy = curr.metadata.financialYear;
+    if (!areConsecutiveFinancialYears(prevFy, currFy)) continue;
     const pv = (k: string) => getEffectiveFieldValue(prev.fields[k]);
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
 
@@ -252,11 +255,11 @@ export function buildPivotedOpeningClosingRows(
           previousClosingBalance: null,
           currentOpeningBalance: openVal,
           difference: null,
-          status: 'INSUFFICIENT DATA',
+          status: 'NOT APPLICABLE',
           displayText:
             openVal !== null
-              ? `INSUFFICIENT DATA | Open: ${formatUgx(openVal)} (Prior closing N/A)`
-              : 'INSUFFICIENT DATA | Open: N/A (Prior closing N/A)',
+              ? `BASELINE | Open: ${formatUgx(openVal)} | No preceding return in uploaded set`
+              : 'BASELINE | No preceding return in uploaded set',
         };
       } else {
         const prevRet = sortedReturns[idx - 1];
@@ -324,9 +327,36 @@ export function buildPivotedOpeningClosingRows(
 
 export function buildCashFlowStatements(
   sortedReturns: ParsedReturn[],
-  manualEntries: ManualStatementEntry[] = []
+  manualEntries: ManualStatementEntry[] = [],
+  examinationProfile?: TaxpayerExaminationProfile
 ): CashFlowStatement[] {
   const statements: CashFlowStatement[] = [];
+  const resolveCashTaxPaid = (getValue: (key: string) => number | null) => {
+    const selfAssessmentPaid = getValue('compuTaxLiaSelfAss');
+    const provisionalTaxPaid = getValue('compuTaxLiaTotProvTax');
+    const totalCreditsPaid = getValue('compuTaxLiaTotTaxPaid');
+    const withholdingSummary = getValue('compuTaxLiaTaxWithHeld');
+    const withholdingSchedule = getValue('schWthdGrossTax');
+    const sectionCTaxAssessed = getValue('chrgIncmTaxAsetLossSTaxAssed');
+
+    if (selfAssessmentPaid !== null && provisionalTaxPaid !== null) {
+      const cashPaid = Number((selfAssessmentPaid + provisionalTaxPaid).toFixed(2));
+      return { amount: Number((-cashPaid).toFixed(2)), basis: 'Reported' as const,
+        note: 'Section H: provisional tax paid + self-assessment tax paid; WHT credits excluded.' };
+    }
+    if ((totalCreditsPaid === 0 || (totalCreditsPaid !== null && totalCreditsPaid > 0)) &&
+      withholdingSummary === 0 && (withholdingSchedule === 0 || withholdingSchedule === null)) {
+      return { amount: Number((-totalCreditsPaid).toFixed(2)), basis: 'Reported' as const,
+        note: 'Section H total tax credits/paid; withholding credits confirmed nil.' };
+    }
+    return {
+      amount: null,
+      basis: 'Requires supporting information' as const,
+      note: sectionCTaxAssessed !== null
+        ? `Section C tax assessed: ${formatUgx(sectionCTaxAssessed)}. Assessment is not proof of cash paid; Section H payment components are incomplete.`
+        : 'Section H cash-payment components are incomplete; confirm actual tax payments from receipts or the tax ledger.',
+    };
+  };
   const manualCashFlowEntry = (financialYear: string, itemKey: string) =>
     manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === financialYear && entry.itemKey === itemKey);
   const applyManualCashFlowValue = (financialYear: string, itemKey: string, fallback: number | null) => {
@@ -337,12 +367,20 @@ export function buildCashFlowStatements(
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
-    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
+    const prev = candidatePrev && areConsecutiveFinancialYears(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+      ? candidatePrev
+      : null;
+    const skippedComparativeYear = candidatePrev !== null && prev === null;
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
     const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
 
     const fy = curr.metadata.financialYear;
     const prevFy = prev ? prev.metadata.financialYear : null;
+    const snapshotInitialYear = i === 0 && (
+      examinationProfile?.returnHistory === 'snapshot_initial_year' ||
+      examinationProfile?.returnHistory === 'first_return_ever'
+    );
     const lines: CashFlowLineItem[] = [];
     const warnings: string[] = [];
 
@@ -437,28 +475,32 @@ export function buildCashFlowStatements(
     let netFinancingCashFlow: number | null = null;
 
     if (!prev) {
-      warnings.push('No prior Balance Sheet; working capital & opening cash unavailable');
+      if (!snapshotInitialYear) warnings.push(skippedComparativeYear
+        ? `The immediately preceding financial year before ${fy} is not included; comparative working-capital movements and opening cash require supporting information.`
+        : 'No preceding return is included; opening balances and comparative working-capital movements require supporting information.');
       lines.push({
         id: 'cf_wc_missing',
         section: 'Operating Activities',
         label: 'Working Capital Changes (Inventory, Debtors, Creditors)',
         amount: null,
-        basis: 'Requires supporting information',
-        assumptionNote: 'Prior Balance Sheet unavailable',
+        basis: snapshotInitialYear ? 'Not applicable' : 'Requires supporting information',
+        assumptionNote: snapshotInitialYear
+          ? examinationProfile?.returnHistory === 'first_return_ever'
+            ? 'First year of operations as classified in the verified taxpayer profile. No preceding operating year is available for a year-on-year movement; opening balances at commencement still require evidence.'
+            : 'Initial year in the examination dataset. No preceding return is in scope, so year-on-year movements are not assessed; this does not establish the taxpayer’s commencement date.'
+          : skippedComparativeYear
+            ? 'The immediately preceding financial year is not included in the uploaded dataset.'
+            : 'No preceding Balance Sheet is included in the examination dataset.',
       });
-      const taxPaidSingleReported = cv('compuTaxLiaTotTaxPaid');
-      const taxPaidSingle = applyManualCashFlowValue(
-        fy,
-        'cf_tax_paid',
-        taxPaidSingleReported !== null ? Number((-taxPaidSingleReported).toFixed(2)) : null
-      );
+      const firstYearTax = resolveCashTaxPaid(cv);
+      const taxPaidSingle = applyManualCashFlowValue(fy, 'cf_tax_paid', firstYearTax.amount);
       lines.push({
         id: 'cf_tax_paid',
         section: 'Operating Activities',
         label: 'Income Tax Paid',
         amount: taxPaidSingle,
-        basis: manualCashFlowEntry(fy, 'cf_tax_paid') ? (taxPaidSingle !== null ? 'Officer-provided' : 'Not available') : taxPaidSingle !== null ? 'Reported' : 'Requires supporting information',
-        assumptionNote: manualCashFlowEntry(fy, 'cf_tax_paid')?.note || `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
+        basis: manualCashFlowEntry(fy, 'cf_tax_paid') ? (taxPaidSingle !== null ? 'Officer-provided' : 'Not available') : firstYearTax.basis,
+        assumptionNote: manualCashFlowEntry(fy, 'cf_tax_paid')?.note || firstYearTax.note,
       });
       lines.push({
         id: 'cf_net_op_partial',
@@ -578,8 +620,12 @@ export function buildCashFlowStatements(
         section: 'Cash and Cash Equivalents Reconciliation',
         label: 'Opening Cash and Cash Equivalents',
         amount: null,
-        basis: 'Not available',
-        assumptionNote: 'Not disclosed in Section E',
+        basis: snapshotInitialYear ? 'Not applicable' : 'Not available',
+        assumptionNote: snapshotInitialYear
+          ? 'Opening cash is outside the selected examination snapshot; obtain opening bank/cash records if a full cash reconciliation is required.'
+          : skippedComparativeYear
+            ? 'Opening cash from the immediately preceding financial year is not included in the uploaded dataset.'
+            : 'Opening cash is not available from a preceding return.',
       });
       lines.push({
         id: 'cf_calc_close_cash',
@@ -606,6 +652,7 @@ export function buildCashFlowStatements(
         completenessStatus: 'Draft / Partial — Requires Supporting Information',
         warnings,
         lines,
+        baselinePeriod: snapshotInitialYear,
         netOperatingCashFlow: null,
         netInvestingCashFlow,
         netFinancingCashFlow: null,
@@ -709,9 +756,28 @@ export function buildCashFlowStatements(
       });
     }
 
-    if (dInv !== null && dRec !== null && dOca !== null && dPay !== null && dOcl !== null) {
-      wcNetChange = Number((dInv + dRec + dOca + dPay + dOcl).toFixed(2));
+    const coreWorkingCapitalComplete = dInv !== null && dRec !== null && dPay !== null;
+    const includedAdditionalWc = [dOca, dOcl].filter((value): value is number => value !== null);
+    if (coreWorkingCapitalComplete) {
+      wcNetChange = Number((dInv! + dRec! + dPay! + includedAdditionalWc.reduce((sum, value) => sum + value, 0)).toFixed(2));
+      if (dOca === null || dOcl === null) {
+        warnings.push('Working-capital subtotal includes inventory, trade receivables and trade payables only where additional current-asset/liability movements could not be established; review the omitted components.');
+      }
+    } else {
+      warnings.push('Working-capital subtotal is unavailable because one or more of inventory, trade receivables or trade payables movements could not be calculated.');
     }
+
+    lines.push({
+      id: 'cf_wc_missing',
+      section: 'Operating Activities',
+      label: 'Working Capital Changes (Inventory, Debtors, Creditors)',
+      amount: wcNetChange,
+      basis: wcNetChange !== null ? 'Calculated' : 'Requires supporting information',
+      assumptionNote: wcNetChange !== null
+        ? `Core movement: inventory ${formatUgx(dInv)} + receivables ${formatUgx(dRec)} + payables ${formatUgx(dPay)}. ${dOca !== null ? 'Other current assets/advances included.' : 'Other current assets/advances excluded — movement unavailable.'} ${dOcl !== null ? 'Other current liabilities/provisions included.' : 'Other current liabilities/provisions excluded — movement unavailable.'}`
+        : 'Requires inventory, trade receivables and trade payables movements for both years.',
+      isSubtotal: true,
+    });
 
     const cashFromOps =
       opBeforeWc !== null && wcNetChange !== null
@@ -727,28 +793,14 @@ export function buildCashFlowStatements(
       isSubtotal: true,
     });
 
-    // Income tax paid analysis: check Section H Tax Paid vs BS Provision for IT vs P&L Tax Expense
-    const secHTaxPaid = cv('compuTaxLiaTotTaxPaid');
-    const bsProvItPrev = pv('appFundProvisionForIT');
-    const bsProvItCurr = cv('appFundProvisionForIT');
+    // Section C records tax assessed; it is not evidence of cash payment.
+    // Section H payment components are used, excluding WHT credits.
     const plTaxExp = cv('prftLossProvIncmTax');
-    let taxPaidCash: number | null = null;
-    let taxBasis: CashFlowLineItem['basis'] = 'Requires supporting information';
-    let taxNote = '';
-    if (secHTaxPaid !== null && secHTaxPaid > 0) {
-      taxPaidCash = Number((-secHTaxPaid).toFixed(2));
-      taxBasis = 'Reported';
-      taxNote = `Sec. H tax paid (${fy})`;
-    } else if (secHTaxPaid === 0 && plTaxExp === 0 && bsProvItPrev === 0 && bsProvItCurr === 0) {
-      taxPaidCash = 0;
-      taxBasis = 'Reported';
-      taxNote = 'Zero tax expense & zero paid';
-    } else {
-      taxPaidCash = null;
-      taxBasis = 'Requires supporting information';
-      taxNote = `P&L Tax: ${formatUgx(plTaxExp)} | Sec. H Paid: ${formatUgx(secHTaxPaid)} (cash payment unconfirmed)`;
-      warnings.push(`Tax cash outflow unconfirmed (P&L tax ${formatUgx(plTaxExp)} vs Sec. H ${formatUgx(secHTaxPaid)})`);
-    }
+    const taxResult = resolveCashTaxPaid(cv);
+    let taxPaidCash: number | null = taxResult.amount;
+    let taxBasis: CashFlowLineItem['basis'] = taxResult.basis;
+    let taxNote = taxResult.note;
+    if (taxPaidCash === null) warnings.push(`Income tax cash payment requires verification. ${taxNote}`);
 
     taxPaidCash = applyManualCashFlowValue(fy, 'cf_tax_paid', taxPaidCash);
     if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
@@ -756,7 +808,7 @@ export function buildCashFlowStatements(
       taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
       if (taxPaidCash !== null) {
         for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
-          if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
+          if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed') || warnings[warningIndex].startsWith('Income tax cash payment requires verification.')) warnings.splice(warningIndex, 1);
         }
       } else if (!warnings.some((warning) => warning.startsWith('Tax cash outflow unconfirmed'))) {
         warnings.push('Tax cash outflow remains unavailable after officer review.');
@@ -1087,7 +1139,10 @@ export function buildChangesInEquity(
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
-    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
+    const prev = candidatePrev && areConsecutiveFinancialYears(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+      ? candidatePrev
+      : null;
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
     const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
     const notes: string[] = [];
