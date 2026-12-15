@@ -598,6 +598,7 @@ function extractGenericDynamicTable(
       headers: [],
       rows: [],
       totals: [],
+      sourceRows: [],
       hasRows: false,
     };
   }
@@ -606,20 +607,36 @@ function extractGenericDynamicTable(
   let headers: string[] = [];
   const rows: Array<Record<string, string>> = [];
   const totals: DynamicTableRecord['totals'] = [];
+  const sourceRows: NonNullable<DynamicTableRecord['sourceRows']> = [];
 
   for (const tr of trs) {
+    const rowTxt = cleanText(tr.textContent);
+    if (!rowTxt || /not available/i.test(rowTxt)) continue;
+
+    const inputs = Array.from(tr.querySelectorAll('input'));
+    const encodedRowInput = inputs.find(
+      (inp) =>
+        (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+        getInputValueAttr(inp).includes('****')
+    );
+    const tds = Array.from(tr.querySelectorAll('td'));
+
+    // URA eTax commonly renders schedule headings in TD elements rather than TH.
+    // Capture the first non-data row as the column headings.
     const ths = Array.from(tr.querySelectorAll('th'));
-    if (ths.length > 0 && headers.length === 0) {
-      headers = ths.map((th) => cleanText(th.textContent));
-      continue;
+    if (!encodedRowInput && headers.length === 0 && (ths.length > 0 || tds.length > 0)) {
+      const headingCells = ths.length > 0 ? ths : tds;
+      const candidateHeaders = headingCells.map((cell) => cleanText(cell.textContent));
+      const hasNumericCell = candidateHeaders.some((cell) => parseNumericValue(cell).value !== null);
+      if (!hasNumericCell && candidateHeaders.some(Boolean)) {
+        headers = candidateHeaders;
+        continue;
+      }
     }
 
-    const rowTxt = cleanText(tr.textContent);
-    if (/not available/i.test(rowTxt)) continue;
-
     const totalInputs = Array.from(tr.querySelectorAll('input[id^="total_"], input[id^="in_"]'));
-    if (totalInputs.length > 0 || /^total\b/i.test(rowTxt)) {
-      for (const inp of Array.from(tr.querySelectorAll('input'))) {
+    if (!encodedRowInput && (totalInputs.length > 0 || /^total\b/i.test(rowTxt))) {
+      for (const inp of inputs) {
         if (inp.type === 'button' || inp.type === 'hidden') continue;
         const raw = getInputValueAttr(inp);
         const parsed = parseNumericValue(raw);
@@ -635,7 +652,6 @@ function extractGenericDynamicTable(
       continue;
     }
 
-    const tds = Array.from(tr.querySelectorAll('td'));
     if (tds.length === 0) continue;
     const rowObj: Record<string, string> = {};
     let hasMeaningful = false;
@@ -643,12 +659,30 @@ function extractGenericDynamicTable(
       const visibleInp = td.querySelector('input:not([type="hidden"]):not([type="button"])') as HTMLInputElement | null;
       const val = visibleInp ? cleanText(getInputValueAttr(visibleInp)) : cleanText(td.textContent);
       const colName = headers[i] || `Col ${i + 1}`;
-      rowObj[colName] = val;
-      if (val) hasMeaningful = true;
+      if (val) {
+        rowObj[colName] = val;
+        hasMeaningful = true;
+      }
     });
-    if (hasMeaningful) {
-      rows.push(rowObj);
+
+    // Saved URA returns serialise each dynamic schedule row in a hidden input.
+    // Retain the decoded source fields even when the visible cells are incomplete.
+    if (encodedRowInput) {
+      const sourceFields = parseEncodedDynamicField(getInputValueAttr(encodedRowInput));
+      sourceRows.push({
+        sourceId: encodedRowInput.id || `${tableId}_row_${sourceRows.length + 1}`,
+        sourceName: encodedRowInput.name || encodedRowInput.id || `${tableId}_${sourceRows.length + 1}`,
+        fields: sourceFields,
+      });
+      if (!hasMeaningful) {
+        for (const [key, value] of Object.entries(sourceFields)) {
+          rowObj[key] = value;
+          if (value) hasMeaningful = true;
+        }
+      }
     }
+
+    if (hasMeaningful) rows.push(rowObj);
   }
 
   return {
@@ -658,7 +692,8 @@ function extractGenericDynamicTable(
     headers,
     rows,
     totals,
-    hasRows: rows.length > 0,
+    sourceRows,
+    hasRows: rows.length > 0 || sourceRows.length > 0,
   };
 }
 
