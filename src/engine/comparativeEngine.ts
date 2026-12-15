@@ -27,7 +27,7 @@ export function getEffectiveFieldStatus(field: ExtractedField | undefined): Fiel
 /** A movement can be called year-on-year only when the uploaded periods are adjacent financial years. */
 export function areConsecutiveFinancialYears(previousYear: string, currentYear: string): boolean {
   const getStartYear = (label: string): number | null => {
-    const match = label.trim().match(/^(20\\d{2})(?:\\s*\\/\\s*(?:\\d{2}|20\\d{2}))?$/);
+    const match = label.trim().match(/^(20\d{2})(?:\s*\/\s*(?:\d{2}|20\d{2}))?$/);
     return match ? Number(match[1]) : null;
   };
   const previousStart = getStartYear(previousYear);
