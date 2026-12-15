@@ -97,9 +97,9 @@ test('browser-style HTML parser extracts metadata, source IDs and schedule value
 
 test('URA dynamic schedules decode hidden row payloads and TD-based column headings', () => {
   const schedule = '<table id="plantMachineryTbl">' +
-    '<tr><td>S.No.</td><td>Item(A)</td><td>Item Description(B)</td><td>Date of first use(C)</td><td>Location(D)</td><td>Area(E)</td><td>Cost(F)</td></tr>' +
+    '<tr><td rowspan="2">S.No.</td><td rowspan="2">Item(A)</td><td rowspan="2">Item Description(B)</td><td rowspan="2">Date of first use(C)</td><td rowspan="2">Location(D)</td><td rowspan="2">Area(E)</td><td rowspan="2">Cost(F)</td><td rowspan="2">Auto Calculate(G)</td><td rowspan="2">Initial allowance(H)</td><td colspan="4">Qualifying expenditure for Depreciation</td></tr>' +
     '<tr><td>Class I</td><td>Class II</td><td>Class III</td><td>Class IV</td></tr>' +
-    '<tr><td>1</td><td>PLANT AND MACHINERY USED IN FARMING, MANUFACTURING OR MINING.</td><td>Test machine</td><td>08/09/2023</td><td>Outside a radius of 50km from Kampala</td><td>Mbarara</td><td>1,250,000.00</td>' +
+    '<tr><td>1</td><td>PLANT AND MACHINERY USED IN FARMING, MANUFACTURING OR MINING.</td><td>Test machine</td><td>08/09/2023</td><td>Outside a radius of 50km from Kampala</td><td>Mbarara</td><td>1,250,000.00</td><td>N</td><td>0.00</td><td>0.00</td><td>1,250,000.00</td><td>0.00</td><td>0.00</td>' +
     '<input type="hidden" id="id_plantMachineryTbl_1" name="plantMachineryTbl_1" value="plantMachItem****PMFARM@@plantMachItemDesc****Test machine@@plantMachDateOfFirstUse****08/09/2023@@plantMachLocation****OUT50KMP@@plantMachArea****Mbarara@@plantMachCost****1,250,000.00@@"></tr>' +
     '</table>';
   const html = fixtureHtml.replace('</body></html>', '<h3>Schedule 2: Wear and Tear</h3>' + schedule + '</body></html>');
@@ -108,8 +108,10 @@ test('URA dynamic schedules decode hidden row payloads and TD-based column headi
   assert.ok(table);
   assert.equal(table.headers[0], 'S.No.');
   assert.equal(table.headers[2], 'Item Description(B)');
+  assert.equal(table.headers[10], 'Qualifying expenditure for Depreciation - Class II');
   assert.equal(table.hasRows, true);
   assert.equal(table.rows[0]['Item Description(B)'], 'Test machine');
+  assert.equal(table.rows[0]['Qualifying expenditure for Depreciation - Class II'], '1,250,000.00');
   assert.equal(table.sourceRows?.[0].sourceId, 'id_plantMachineryTbl_1');
   assert.equal(table.sourceRows?.[0].fields.plantMachCost, '1,250,000.00');
   assert.equal(table.sourceRows?.[0].fields.plantMachLocation, 'OUT50KMP');
