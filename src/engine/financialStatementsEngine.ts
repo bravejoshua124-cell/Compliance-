@@ -5,6 +5,7 @@ import type {
   OpeningClosingCheck,
   OpeningClosingNoteState,
   ParsedReturn,
+  ManualStatementEntry,
   ReconciliationCheck,
   ReportValidationSummaryItem,
 } from '../types/ura';
@@ -321,8 +322,18 @@ export function buildPivotedOpeningClosingRows(
   return rows;
 }
 
-export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlowStatement[] {
+export function buildCashFlowStatements(
+  sortedReturns: ParsedReturn[],
+  manualEntries: ManualStatementEntry[] = []
+): CashFlowStatement[] {
   const statements: CashFlowStatement[] = [];
+  const manualCashFlowEntry = (financialYear: string, itemKey: string) =>
+    manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === financialYear && entry.itemKey === itemKey);
+  const applyManualCashFlowValue = (financialYear: string, itemKey: string, fallback: number | null) => {
+    const entry = manualCashFlowEntry(financialYear, itemKey);
+    if (!entry) return fallback;
+    return entry.status === 'confirmed_unavailable' ? null : entry.value;
+  };
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
@@ -435,13 +446,19 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
         basis: 'Requires supporting information',
         assumptionNote: 'Prior Balance Sheet unavailable',
       });
+      const taxPaidSingleReported = cv('compuTaxLiaTotTaxPaid');
+      const taxPaidSingle = applyManualCashFlowValue(
+        fy,
+        'cf_tax_paid_single',
+        taxPaidSingleReported !== null ? Number((-taxPaidSingleReported).toFixed(2)) : null
+      );
       lines.push({
         id: 'cf_tax_paid_single',
         section: 'Operating Activities',
         label: 'Income Tax Paid',
-        amount: cv('compuTaxLiaTotTaxPaid') !== null ? Number((-(cv('compuTaxLiaTotTaxPaid') ?? 0)).toFixed(2)) : null,
-        basis: cv('compuTaxLiaTotTaxPaid') !== null ? 'Reported' : 'Requires supporting information',
-        assumptionNote: `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
+        amount: taxPaidSingle,
+        basis: manualCashFlowEntry(fy, 'cf_tax_paid_single') ? (taxPaidSingle !== null ? 'Officer-provided' : 'Not available') : taxPaidSingle !== null ? 'Reported' : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_tax_paid_single')?.note || `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
       });
       lines.push({
         id: 'cf_net_op_partial',
@@ -458,29 +475,31 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       const s2Disp = cv('dispDurYearTotal');
       const hasS2Add = s2Add !== null;
       const hasS2Disp = s2Disp !== null;
+      const s2AddCash = applyManualCashFlowValue(fy, 'cf_inv_s2_add', hasS2Add ? Number((-s2Add!).toFixed(2)) : null);
+      const s2DispCash = applyManualCashFlowValue(fy, 'cf_inv_s2_disp', hasS2Disp ? s2Disp : null);
       lines.push({
         id: 'cf_inv_s2_add',
         section: 'Investing Activities',
         label: 'Purchase of Property, Plant & Equipment (per Schedule 2 Additions)',
-        amount: hasS2Add ? Number((-s2Add!).toFixed(2)) : null,
-        basis: hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
-        assumptionNote: hasS2Add
+        amount: s2AddCash,
+        basis: manualCashFlowEntry(fy, 'cf_inv_s2_add') ? (s2AddCash !== null ? 'Officer-provided' : 'Not available') : hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_inv_s2_add')?.note || (hasS2Add
           ? 'Schedule 2 additions are an indicative PPE outflow only; payment and timing are not verified.'
-          : 'Prior BS unavailable; Schedule 2 additions not extracted',
+          : 'Prior BS unavailable; Schedule 2 additions not extracted'),
       });
-      if (hasS2Disp) {
+      if (hasS2Disp || manualCashFlowEntry(fy, 'cf_inv_s2_disp')) {
         lines.push({
           id: 'cf_inv_s2_disp',
           section: 'Investing Activities',
           label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
-          amount: s2Disp,
-          basis: 'Estimated',
-          assumptionNote: 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
+          amount: s2DispCash,
+          basis: manualCashFlowEntry(fy, 'cf_inv_s2_disp') ? (s2DispCash !== null ? 'Officer-provided' : 'Not available') : 'Estimated',
+          assumptionNote: manualCashFlowEntry(fy, 'cf_inv_s2_disp')?.note || 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
         });
       }
       netInvestingCashFlow =
-        hasS2Add && hasS2Disp
-          ? Number((-s2Add! + s2Disp!).toFixed(2))
+        s2AddCash !== null && s2DispCash !== null
+          ? Number((s2AddCash + s2DispCash).toFixed(2))
           : null;
       lines.push({
         id: 'cf_net_inv',
@@ -495,29 +514,43 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       // Financing
       const shareCap = cv('srcFundTotalShareCapital');
       const divPaid = cv('prftLossPropsdDividend');
+      const firstYearShareCash = applyManualCashFlowValue(fy, 'cf_fin_shares', null);
+      const firstYearLoanCash = applyManualCashFlowValue(fy, 'cf_fin_loans', null);
+      const firstYearDividendCash = applyManualCashFlowValue(fy, 'cf_fin_div', null);
       lines.push({
         id: 'cf_fin_shares',
         section: 'Financing Activities',
         label: 'Share Capital Issued / Financing Movements',
-        amount: null,
-        basis: 'Requires supporting information',
-        assumptionNote: `Closing share capital: ${formatUgx(shareCap)}; opening N/A`,
+        amount: firstYearShareCash,
+        basis: manualCashFlowEntry(fy, 'cf_fin_shares') ? (firstYearShareCash !== null ? 'Officer-provided' : 'Not available') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_fin_shares')?.note || `Closing share capital: ${formatUgx(shareCap)}; opening N/A`,
+      });
+      lines.push({
+        id: 'cf_fin_loans',
+        section: 'Financing Activities',
+        label: 'Loan Drawdowns / (Repayments)',
+        amount: firstYearLoanCash,
+        basis: manualCashFlowEntry(fy, 'cf_fin_loans') ? (firstYearLoanCash !== null ? 'Officer-provided' : 'Not available') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_fin_loans')?.note || 'Opening loan balances are unavailable; obtain loan statements and repayment schedules.',
       });
       lines.push({
         id: 'cf_fin_div',
         section: 'Financing Activities',
-        label: 'Indicative Dividends Settled (Provision Roll-Forward; verify payment)',
-        amount: null,
-        basis: 'Requires supporting information',
-        assumptionNote: 'Proposed dividend is not evidence of cash dividends paid; opening and closing dividend provisions are required.',
+        label: 'Dividends Paid',
+        amount: firstYearDividendCash,
+        basis: manualCashFlowEntry(fy, 'cf_fin_div') ? (firstYearDividendCash !== null ? 'Officer-provided' : 'Not available') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_fin_div')?.note || 'Obtain dividend declarations and payment evidence.',
       });
+      netFinancingCashFlow = firstYearShareCash !== null && firstYearLoanCash !== null && firstYearDividendCash !== null
+        ? Number((firstYearShareCash + firstYearLoanCash + firstYearDividendCash).toFixed(2))
+        : null;
       lines.push({
         id: 'cf_net_fin',
         section: 'Financing Activities',
         label: 'Net Cash from Financing Activities',
-        amount: null,
-        basis: 'Not available',
-        assumptionNote: 'Opening financing balances N/A',
+        amount: netFinancingCashFlow,
+        basis: netFinancingCashFlow !== null ? 'Calculated' : 'Not available',
+        assumptionNote: 'Net financing cash flow requires verified share capital, loan and dividend cash movements.',
         isSubtotal: true,
       });
 
@@ -708,6 +741,12 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       warnings.push(`Tax cash outflow unconfirmed (P&L tax ${formatUgx(plTaxExp)} vs Sec. H ${formatUgx(secHTaxPaid)})`);
     }
 
+    taxPaidCash = applyManualCashFlowValue(fy, 'cf_tax_paid', taxPaidCash);
+    if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
+      taxBasis = taxPaidCash !== null ? 'Officer-provided' : 'Not available';
+      taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
+    }
+
     lines.push({
       id: 'cf_tax_paid',
       section: 'Operating Activities',
@@ -773,6 +812,12 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       }
     }
 
+    ppeAdditionsCash = applyManualCashFlowValue(fy, 'cf_inv_ppe', ppeAdditionsCash);
+    if (manualCashFlowEntry(fy, 'cf_inv_ppe')) {
+      ppeBasis = ppeAdditionsCash !== null ? 'Officer-provided' : 'Not available';
+      ppeNote = manualCashFlowEntry(fy, 'cf_inv_ppe')?.note || 'Officer-provided verified cash payment for PPE';
+    }
+
     lines.push({
       id: 'cf_inv_ppe',
       section: 'Investing Activities',
@@ -782,31 +827,33 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       assumptionNote: ppeNote || 'Gross PPE unavailable',
     });
 
-    if (s2Disp !== null && s2Disp !== 0) {
+    const disposalCash = applyManualCashFlowValue(fy, 'cf_inv_disp', s2Disp !== null && s2Disp !== 0 ? s2Disp : null);
+    if ((s2Disp !== null && s2Disp !== 0) || manualCashFlowEntry(fy, 'cf_inv_disp')) {
       lines.push({
         id: 'cf_inv_disp',
         section: 'Investing Activities',
         label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
-        amount: s2Disp,
-        basis: 'Estimated',
-        assumptionNote: 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
+        amount: disposalCash,
+        basis: manualCashFlowEntry(fy, 'cf_inv_disp') ? (disposalCash !== null ? 'Officer-provided' : 'Not available') : 'Estimated',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_inv_disp')?.note || 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
       });
     }
 
-    if (dInvst !== null && dInvst !== 0) {
+    const investmentCash = applyManualCashFlowValue(fy, 'cf_inv_invest', dInvst !== null && dInvst !== 0 ? Number((-dInvst).toFixed(2)) : null);
+    if ((dInvst !== null && dInvst !== 0) || manualCashFlowEntry(fy, 'cf_inv_invest')) {
       lines.push({
         id: 'cf_inv_invest',
         section: 'Investing Activities',
         label: '(Acquisition) / Disposal of Investments',
-        amount: Number((-dInvst).toFixed(2)),
-        basis: 'Estimated',
-        assumptionNote: `Balance-sheet movement: ${formatUgx(invstPrev)} → ${formatUgx(invstCurr)}; used as a cash proxy, not verified cash flow.`,
+        amount: investmentCash,
+        basis: manualCashFlowEntry(fy, 'cf_inv_invest') ? (investmentCash !== null ? 'Officer-provided' : 'Not available') : 'Estimated',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_inv_invest')?.note || `Balance-sheet movement: ${formatUgx(invstPrev)} → ${formatUgx(invstCurr)}; used as a cash proxy, not verified cash flow.`,
       });
     }
 
     netInvestingCashFlow =
-      ppeAdditionsCash !== null && s2Disp !== null && dInvst !== null
-        ? Number((ppeAdditionsCash + s2Disp - dInvst).toFixed(2))
+      ppeAdditionsCash !== null && disposalCash !== null && investmentCash !== null
+        ? Number((ppeAdditionsCash + disposalCash + investmentCash).toFixed(2))
         : null;
 
     lines.push({
@@ -822,21 +869,32 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
     // Financing Activities
     const scPrev = pv('srcFundTotalShareCapital');
     const scCurr = cv('srcFundTotalShareCapital');
-    const dSc =
-      scPrev !== null && scCurr !== null ? Number((scCurr - scPrev).toFixed(2)) : null;
+    const dSc = applyManualCashFlowValue(
+      fy,
+      'cf_fin_sc',
+      scPrev !== null && scCurr !== null ? Number((scCurr - scPrev).toFixed(2)) : null
+    );
 
     const loanPrev = pv('srcFundTotLoanFund');
     const loanCurr = cv('srcFundTotLoanFund');
-    const dLoan =
-      loanPrev !== null && loanCurr !== null ? Number((loanCurr - loanPrev).toFixed(2)) : null;
+    const dLoan = applyManualCashFlowValue(
+      fy,
+      'cf_fin_loans',
+      loanPrev !== null && loanCurr !== null ? Number((loanCurr - loanPrev).toFixed(2)) : null
+    );
 
     const divProp = cv('prftLossPropsdDividend');
     const divProvPrev = pv('appFundProvDividend');
     const divProvCurr = cv('appFundProvDividend');
-    const divCashEst =
+    const calculatedDivCash =
       divProp !== null && divProvPrev !== null && divProvCurr !== null
         ? Number((divProvPrev + divProp - divProvCurr).toFixed(2))
         : null;
+    const divCashEst = applyManualCashFlowValue(
+      fy,
+      'cf_fin_div',
+      calculatedDivCash !== null ? Number((-calculatedDivCash).toFixed(2)) : null
+    );
 
     lines.push({
       id: 'cf_fin_sc',
@@ -858,14 +916,14 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
       id: 'cf_fin_div',
       section: 'Financing Activities',
       label: 'Dividends Paid',
-      amount: divCashEst !== null ? Number((-divCashEst).toFixed(2)) : null,
-      basis: divCashEst === null ? 'Not available' : divCashEst === 0 ? 'Calculated' : 'Estimated',
-      assumptionNote: 'Estimate: opening dividend provision + proposed dividend - closing dividend provision. Verify declarations, actual payments and non-cash adjustments.',
+      amount: divCashEst,
+      basis: manualCashFlowEntry(fy, 'cf_fin_div') ? (divCashEst !== null ? 'Officer-provided' : 'Not available') : divCashEst === null ? 'Not available' : divCashEst === 0 ? 'Calculated' : 'Estimated',
+      assumptionNote: manualCashFlowEntry(fy, 'cf_fin_div')?.note || 'Estimate: opening dividend provision + proposed dividend - closing dividend provision. Verify declarations, actual payments and non-cash adjustments.',
     });
 
     netFinancingCashFlow =
       dSc !== null && dLoan !== null && divCashEst !== null
-        ? Number((dSc + dLoan - divCashEst).toFixed(2))
+        ? Number((dSc + dLoan + divCashEst).toFixed(2))
         : null;
 
     lines.push({
@@ -978,8 +1036,16 @@ export function buildCashFlowStatements(sortedReturns: ParsedReturn[]): CashFlow
   return statements;
 }
 
-export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEquityYear[] {
+export function buildChangesInEquity(
+  sortedReturns: ParsedReturn[],
+  manualEntries: ManualStatementEntry[] = []
+): ChangesInEquityYear[] {
   const results: ChangesInEquityYear[] = [];
+  const manualEquityValue = (financialYear: string, itemKey: string, fallback: number | null) => {
+    const entry = manualEntries.find((candidate) => candidate.statementType === 'Changes in Equity' && candidate.financialYear === financialYear && candidate.itemKey === itemKey);
+    if (!entry) return fallback;
+    return entry.status === 'confirmed_unavailable' ? null : entry.value;
+  };
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
@@ -991,10 +1057,10 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     const fy = curr.metadata.financialYear;
     const prevFy = prev ? prev.metadata.financialYear : null;
 
-    const repCloseSc = cv('srcFundTotalShareCapital');
+    const repCloseSc = manualEquityValue(fy, 'Issued Share Capital:Reported Closing Share Capital (Balance Sheet)', cv('srcFundTotalShareCapital'));
     const repCloseTotReserves = cv('srcFundTotalReserve');
-    const repCloseRe = cv('scrFundProfitLoss');
-    const repCloseEquity = cv('srcFundTotFund');
+    const repCloseRe = manualEquityValue(fy, 'Retained Earnings:Reported Closing Retained Earnings (Balance Sheet)', cv('scrFundProfitLoss'));
+    const repCloseEquity = manualEquityValue(fy, 'Total Shareholders\' Equity:Reported Total Shareholders’ Equity (Balance Sheet)', cv('srcFundTotFund'));
 
     // Other reserves excluding retained earnings (Share Premium, Capital Reserve, Statutory, Revaluation, General, etc.)
     const otherResKeys = [
@@ -1023,14 +1089,14 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     };
     const repCloseOtherRes = deriveOtherReserves(cv);
 
-    const profitForYear = cv('prftLossProfitAfterTax');
-    const dividendsDeclared = cv('prftLossPropsdDividend');
-    const plBfwd = cv('prftLossBalProfitBfwd');
+    const profitForYear = manualEquityValue(fy, 'Retained Earnings:Profit / (Loss) After Tax for the Year', cv('prftLossProfitAfterTax'));
+    const dividendsDeclared = manualEquityValue(fy, 'Retained Earnings:Dividends Declared / Proposed', cv('prftLossPropsdDividend'));
+    const plBfwd = manualEquityValue(fy, 'Retained Earnings:Opening Retained Earnings (P&L Profit Brought Forward)', cv('prftLossBalProfitBfwd'));
 
     // Share Capital opening/introduced:
     // URA Section E reports closing share capital only; when prior return exists, compare prior closing share capital
     const prevCloseSc = pv('srcFundTotalShareCapital');
-    const openSc: number | null = prev ? prevCloseSc : null;
+    const openSc: number | null = manualEquityValue(fy, 'Issued Share Capital:Opening Share Capital', prev ? prevCloseSc : null);
     const scIntroduced: number | null =
       prev && prevCloseSc !== null && repCloseSc !== null
         ? Number((repCloseSc - prevCloseSc).toFixed(2))
@@ -1042,8 +1108,8 @@ export function buildChangesInEquity(sortedReturns: ParsedReturn[]): ChangesInEq
     }
 
     // Other Reserves opening/movement
-    const prevCloseOtherRes = prev ? deriveOtherReserves(pv) : null;
-    const openOtherRes: number | null = prev ? prevCloseOtherRes : null;
+    const prevCloseOtherRes = prev ? deriveOtherRes(pv) : null;
+    const openOtherRes: number | null = manualEquityValue(fy, 'Other Reserves:Opening Other Reserves', prev ? prevCloseOtherRes : null);
     const otherResMov: number | null =
       prev && prevCloseOtherRes !== null && repCloseOtherRes !== null
         ? Number((repCloseOtherRes - prevCloseOtherRes).toFixed(2))
