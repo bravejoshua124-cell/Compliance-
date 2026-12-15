@@ -1180,10 +1180,14 @@ export function buildChangesInEquity(
       );
     }
 
-    const priorPeriodAdjustments: number | null = null; // Not separately disclosed in URA HTML
+    const priorPeriodAdjustments = manualEquityValue(
+      fy,
+      'Retained Earnings:Prior-Period Adjustments',
+      null
+    );
     const calcCloseRe =
-      openingRe !== null && profitForYear !== null && dividendsDeclared !== null
-        ? Number((openingRe + profitForYear - dividendsDeclared).toFixed(2))
+      openingRe !== null && profitForYear !== null && dividendsDeclared !== null && priorPeriodAdjustments !== null
+        ? Number((openingRe + profitForYear - dividendsDeclared + priorPeriodAdjustments).toFixed(2))
         : null;
 
     const reVariance =
@@ -1250,7 +1254,8 @@ export function buildChangesInEquity(
         reVariance !== null && Math.abs(reVariance) > TOLERANCE_EXACT
           ? 'Retained Earnings (Rounding / Precision)'
           : 'Opening balances / dividends / reserves information incomplete';
-      if (dividendsDeclared === null) notes.push('Dividends declared were not extracted; retained earnings closing balance cannot be calculated.');
+      if (dividendsDeclared === null) notes.push('Dividends declared were not extracted or confirmed; retained earnings closing balance cannot be calculated.');
+      if (priorPeriodAdjustments === null) notes.push('Prior-period adjustments were not entered or confirmed as nil; retained earnings closing balance cannot be fully reconciled.');
       if (repCloseOtherRes === null) notes.push('Other reserves could not be derived from complete reported totals or component balances.');
       if (!prev) notes.push('No preceding return is available to establish opening equity balances; this is a baseline period.');
     }
