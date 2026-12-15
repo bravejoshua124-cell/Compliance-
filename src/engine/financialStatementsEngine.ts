@@ -342,8 +342,8 @@ export function buildCashFlowStatements(
       return { amount: Number((-cashPaid).toFixed(2)), basis: 'Reported' as const,
         note: 'Section H: provisional tax paid + self-assessment tax paid; WHT credits excluded.' };
     }
-    if (totalCreditsPaid === 0 || (totalCreditsPaid !== null && totalCreditsPaid > 0 &&
-      withholdingSummary === 0 && (withholdingSchedule === 0 || withholdingSchedule === null))) {
+    if ((totalCreditsPaid === 0 || (totalCreditsPaid !== null && totalCreditsPaid > 0)) &&
+      withholdingSummary === 0 && (withholdingSchedule === 0 || withholdingSchedule === null)) {
       return { amount: Number((-totalCreditsPaid).toFixed(2)), basis: 'Reported' as const,
         note: 'Section H total tax credits/paid; withholding credits confirmed nil.' };
     }
