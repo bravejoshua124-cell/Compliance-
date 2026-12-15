@@ -167,6 +167,11 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
       </div>
 
       <div className="overflow-x-auto border border-slate-200 bg-white">
+        {showTechnicalNotes && (
+          <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            Detailed review: scroll horizontally to inspect the basis and supporting notes.
+          </div>
+        )}
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-900 text-white">
