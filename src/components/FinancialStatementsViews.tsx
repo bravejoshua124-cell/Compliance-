@@ -263,7 +263,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                           ) : amount !== null ? (
                             <div>
                               <div className="font-semibold text-slate-900">{formatAccountingUgx(amount)}</div>
-                              {manual ? <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div> : !showTechnicalNotes && cell?.basis === 'Estimated' ? <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est. · verify cash movement</div> : !showTechnicalNotes && cell?.basis === 'Calculated' ? <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div> : null}
+                              {manual ? <div className="mt-0.5 text-[10px] font-semibold text-sky-700">Manual entry</div> : !showTechnicalNotes && cell?.basis === 'Estimated' ? <div className="mt-0.5 text-[10px] font-semibold text-amber-700">Est. · verify cash movement</div> : null}
                               {!showTechnicalNotes && cell?.basis === 'Estimated' && row.canonicalId === 'cf_fin_loans' && (
                                 <div className="mt-1 max-w-[190px] whitespace-normal text-[10px] leading-snug text-amber-800">
                                   {amount < 0 ? 'Loan balance reduced; actual repayments are not confirmed.' : amount > 0 ? 'Loan balance increased; actual drawdowns are not confirmed.' : 'No net loan balance movement; gross cash movements may still exist.'}
