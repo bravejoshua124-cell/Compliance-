@@ -7,6 +7,7 @@ import type {
   RiskFlag,
 } from '../types/ura';
 import {
+  areConsecutiveFinancialYears,
   calculateMovement,
   computeYearIndicators,
   formatPercent,
@@ -2468,6 +2469,7 @@ export function runRiskAnalysis(
   for (let i = 1; i < sortedReturns.length; i++) {
     const prev = sortedReturns[i - 1];
     const curr = sortedReturns[i];
+    if (!areConsecutiveFinancialYears(prev.metadata.financialYear, curr.metadata.financialYear)) continue;
     const prevInd = computeYearIndicators(prev);
     const currInd = computeYearIndicators(curr);
     const pairLabel = `${prev.metadata.financialYear} → ${curr.metadata.financialYear}`;
