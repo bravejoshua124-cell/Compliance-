@@ -449,16 +449,16 @@ export function buildCashFlowStatements(
       const taxPaidSingleReported = cv('compuTaxLiaTotTaxPaid');
       const taxPaidSingle = applyManualCashFlowValue(
         fy,
-        'cf_tax_paid_single',
+        'cf_tax_paid',
         taxPaidSingleReported !== null ? Number((-taxPaidSingleReported).toFixed(2)) : null
       );
       lines.push({
-        id: 'cf_tax_paid_single',
+        id: 'cf_tax_paid',
         section: 'Operating Activities',
         label: 'Income Tax Paid',
         amount: taxPaidSingle,
-        basis: manualCashFlowEntry(fy, 'cf_tax_paid_single') ? (taxPaidSingle !== null ? 'Officer-provided' : 'Not available') : taxPaidSingle !== null ? 'Reported' : 'Requires supporting information',
-        assumptionNote: manualCashFlowEntry(fy, 'cf_tax_paid_single')?.note || `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
+        basis: manualCashFlowEntry(fy, 'cf_tax_paid') ? (taxPaidSingle !== null ? 'Officer-provided' : 'Not available') : taxPaidSingle !== null ? 'Reported' : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_tax_paid')?.note || `Section H tax paid (P&L tax charge: ${formatUgx(cv('prftLossProvIncmTax'))})`,
       });
       lines.push({
         id: 'cf_net_op_partial',
@@ -475,26 +475,26 @@ export function buildCashFlowStatements(
       const s2Disp = cv('dispDurYearTotal');
       const hasS2Add = s2Add !== null;
       const hasS2Disp = s2Disp !== null;
-      const s2AddCash = applyManualCashFlowValue(fy, 'cf_inv_s2_add', hasS2Add ? Number((-s2Add!).toFixed(2)) : null);
-      const s2DispCash = applyManualCashFlowValue(fy, 'cf_inv_s2_disp', hasS2Disp ? s2Disp : null);
+      const s2AddCash = applyManualCashFlowValue(fy, 'cf_inv_ppe', hasS2Add ? Number((-s2Add!).toFixed(2)) : null);
+      const s2DispCash = applyManualCashFlowValue(fy, 'cf_inv_disp', hasS2Disp ? s2Disp : null);
       lines.push({
-        id: 'cf_inv_s2_add',
+        id: 'cf_inv_ppe',
         section: 'Investing Activities',
         label: 'Purchase of Property, Plant & Equipment (per Schedule 2 Additions)',
         amount: s2AddCash,
-        basis: manualCashFlowEntry(fy, 'cf_inv_s2_add') ? (s2AddCash !== null ? 'Officer-provided' : 'Not available') : hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
-        assumptionNote: manualCashFlowEntry(fy, 'cf_inv_s2_add')?.note || (hasS2Add
+        basis: manualCashFlowEntry(fy, 'cf_inv_ppe') ? (s2AddCash !== null ? 'Officer-provided' : 'Not available') : hasS2Add ? (s2Add === 0 ? 'Reported' : 'Estimated') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_inv_ppe')?.note || (hasS2Add
           ? 'Schedule 2 additions are an indicative PPE outflow only; payment and timing are not verified.'
           : 'Prior BS unavailable; Schedule 2 additions not extracted'),
       });
-      if (hasS2Disp || manualCashFlowEntry(fy, 'cf_inv_s2_disp')) {
+      if (hasS2Disp || manualCashFlowEntry(fy, 'cf_inv_disp')) {
         lines.push({
-          id: 'cf_inv_s2_disp',
+          id: 'cf_inv_disp',
           section: 'Investing Activities',
           label: 'Indicative Fixed-Asset Disposal Amount (Schedule 2; proceeds unverified)',
           amount: s2DispCash,
-          basis: manualCashFlowEntry(fy, 'cf_inv_s2_disp') ? (s2DispCash !== null ? 'Officer-provided' : 'Not available') : 'Estimated',
-          assumptionNote: manualCashFlowEntry(fy, 'cf_inv_s2_disp')?.note || 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
+          basis: manualCashFlowEntry(fy, 'cf_inv_disp') ? (s2DispCash !== null ? 'Officer-provided' : 'Not available') : 'Estimated',
+          assumptionNote: manualCashFlowEntry(fy, 'cf_inv_disp')?.note || 'Schedule 2 disposal amount is not evidence of cash proceeds; verify sale contracts and receipts.',
         });
       }
       netInvestingCashFlow =
@@ -514,16 +514,16 @@ export function buildCashFlowStatements(
       // Financing
       const shareCap = cv('srcFundTotalShareCapital');
       const divPaid = cv('prftLossPropsdDividend');
-      const firstYearShareCash = applyManualCashFlowValue(fy, 'cf_fin_shares', null);
+      const firstYearShareCash = applyManualCashFlowValue(fy, 'cf_fin_sc', null);
       const firstYearLoanCash = applyManualCashFlowValue(fy, 'cf_fin_loans', null);
       const firstYearDividendCash = applyManualCashFlowValue(fy, 'cf_fin_div', null);
       lines.push({
-        id: 'cf_fin_shares',
+        id: 'cf_fin_sc',
         section: 'Financing Activities',
         label: 'Share Capital Issued / Financing Movements',
         amount: firstYearShareCash,
-        basis: manualCashFlowEntry(fy, 'cf_fin_shares') ? (firstYearShareCash !== null ? 'Officer-provided' : 'Not available') : 'Requires supporting information',
-        assumptionNote: manualCashFlowEntry(fy, 'cf_fin_shares')?.note || `Closing share capital: ${formatUgx(shareCap)}; opening N/A`,
+        basis: manualCashFlowEntry(fy, 'cf_fin_sc') ? (firstYearShareCash !== null ? 'Officer-provided' : 'Not available') : 'Requires supporting information',
+        assumptionNote: manualCashFlowEntry(fy, 'cf_fin_sc')?.note || `Closing share capital: ${formatUgx(shareCap)}; opening N/A`,
       });
       lines.push({
         id: 'cf_fin_loans',
@@ -747,6 +747,15 @@ export function buildCashFlowStatements(
       taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
     }
 
+    taxPaidCash = applyManualCashFlowValue(fy, 'cf_tax_paid', taxPaidCash);
+    if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
+      taxBasis = taxPaidCash !== null ? 'Officer-provided' : 'Not available';
+      taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
+      for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
+        if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
+      }
+    }
+
     lines.push({
       id: 'cf_tax_paid',
       section: 'Operating Activities',
@@ -901,16 +910,16 @@ export function buildCashFlowStatements(
       section: 'Financing Activities',
       label: 'Share Capital Movement (Balance-Sheet Proxy)',
       amount: dSc,
-      basis: dSc !== null ? (dSc === 0 ? 'Calculated' : 'Estimated') : 'Not available',
-      assumptionNote: `Balance-sheet movement: ${formatUgx(scPrev)} → ${formatUgx(scCurr)}; cash receipt and non-cash movements are unverified.`,
+      basis: manualCashFlowEntry(fy, 'cf_fin_sc') ? (dSc !== null ? 'Officer-provided' : 'Not available') : dSc !== null ? (dSc === 0 ? 'Calculated' : 'Estimated') : 'Not available',
+      assumptionNote: manualCashFlowEntry(fy, 'cf_fin_sc')?.note || `Balance-sheet movement: ${formatUgx(scPrev)} → ${formatUgx(scCurr)}; cash receipt and non-cash movements are unverified.`,
     });
     lines.push({
       id: 'cf_fin_loans',
       section: 'Financing Activities',
       label: 'Movement in Borrowings & Loans (Balance-Sheet Proxy)',
       amount: dLoan,
-      basis: dLoan !== null ? (dLoan === 0 ? 'Calculated' : 'Estimated') : 'Not available',
-      assumptionNote: `Balance-sheet movement: ${formatUgx(loanPrev)} → ${formatUgx(loanCurr)}; cash drawdowns, repayments and non-cash movements are unverified.`,
+      basis: manualCashFlowEntry(fy, 'cf_fin_loans') ? (dLoan !== null ? 'Officer-provided' : 'Not available') : dLoan !== null ? (dLoan === 0 ? 'Calculated' : 'Estimated') : 'Not available',
+      assumptionNote: manualCashFlowEntry(fy, 'cf_fin_loans')?.note || `Balance-sheet movement: ${formatUgx(loanPrev)} → ${formatUgx(loanCurr)}; cash drawdowns, repayments and non-cash movements are unverified.`,
     });
     lines.push({
       id: 'cf_fin_div',
