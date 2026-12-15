@@ -28,6 +28,14 @@ import { ManualStatementEntryControl } from './ManualStatementEntryControl';
 
 const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
   'cf_op_before_wc',
+  'cf_depr',
+  'cf_disp_gl',
+  'cf_ufx',
+  'cf_wc_inv',
+  'cf_wc_rec',
+  'cf_wc_oca',
+  'cf_wc_pay',
+  'cf_wc_ocl',
   'cf_cash_ops',
   'cf_net_op',
   'cf_net_inv',
@@ -35,6 +43,12 @@ const CALCULATED_CASH_FLOW_ROW_IDS = new Set([
   'cf_net_change',
   'cf_calc_close',
   'cf_variance',
+]);
+
+const MANUAL_CASH_FLOW_INPUT_ROW_IDS = new Set([
+  'cf_tax_paid_single', 'cf_inv_s2_add', 'cf_inv_s2_disp',
+  'cf_fin_shares', 'cf_fin_loans', 'cf_fin_div',
+  'cf_tax_paid', 'cf_inv_ppe', 'cf_inv_disp', 'cf_inv_invest', 'cf_fin_sc',
 ]);
 
 function formatAccountingUgx(val: number | null): string {
@@ -223,7 +237,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                     {statements.map((stmt) => {
                       const cell = row.cellsByReturnId[stmt.returnId];
                       const isCalculatedTotal = CALCULATED_CASH_FLOW_ROW_IDS.has(row.canonicalId);
-                      const manual = isCalculatedTotal ? undefined : manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === stmt.financialYear && entry.itemKey === row.canonicalId);
+                      const manual = MANUAL_CASH_FLOW_INPUT_ROW_IDS.has(row.canonicalId) ? manualEntries.find((entry) => entry.statementType === 'Cash Flow' && entry.financialYear === stmt.financialYear && entry.itemKey === row.canonicalId) : undefined;
                       const amount = isCalculatedTotal ? cell?.amount ?? null : (manual ? manual.value : cell?.amount ?? null);
                       return (
                         <td key={stmt.returnId} className="px-3 py-2 text-right font-mono-num whitespace-nowrap">
@@ -241,7 +255,7 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                           )}
                           {isCalculatedTotal ? (
                             <div className="mt-1 text-[10px] text-slate-500">Calculated by system from the underlying figures</div>
-                          ) : onSaveManualEntry && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
+                          ) : onSaveManualEntry && MANUAL_CASH_FLOW_INPUT_ROW_IDS.has(row.canonicalId) && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
                             <div className="flex justify-end">
                               <ManualStatementEntryControl
                                 statementType="Cash Flow"
@@ -306,6 +320,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
       get: (e: ChangesInEquityYear) => number | null;
       fallback?: string;
       bold?: boolean;
+      manualInput?: boolean;
     }>;
   }> = [
     {
@@ -315,6 +330,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Opening Share Capital',
           get: (e) => e.openingShareCapital,
           fallback: 'Not disclosed',
+          manualInput: true,
         },
         {
           label: 'Issue of Share Capital / Capital Introduced',
@@ -331,6 +347,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Reported Closing Share Capital (Balance Sheet)',
           get: (e) => e.closingShareCapitalReported,
           bold: true,
+          manualInput: true,
         },
       ],
     },
@@ -341,6 +358,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Opening Other Reserves',
           get: (e) => e.openingOtherReserves,
           fallback: 'Not disclosed',
+          manualInput: true,
         },
         {
           label: 'Other Reserve Movements',
@@ -367,14 +385,17 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Opening Retained Earnings (P&L Profit Brought Forward)',
           get: (e) => e.openingRetainedEarnings,
           fallback: 'Not disclosed',
+          manualInput: true,
         },
         {
           label: 'Profit / (Loss) After Tax for the Year',
           get: (e) => e.profitForYear,
+          manualInput: true,
         },
         {
           label: 'Dividends Declared / Proposed',
           get: (e) => (e.dividendsDeclared !== null ? -e.dividendsDeclared : null),
+          manualInput: true,
         },
         {
           label: 'Calculated Closing Retained Earnings',
@@ -385,6 +406,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Reported Closing Retained Earnings (Balance Sheet)',
           get: (e) => e.closingRetainedEarningsReported,
           bold: true,
+          manualInput: true,
         },
         {
           label: 'Retained Earnings Variance (Reported - Calculated)',
@@ -415,6 +437,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           label: 'Reported Total Shareholders’ Equity (Balance Sheet)',
           get: (e) => e.closingTotalEquityReported,
           bold: true,
+          manualInput: true,
         },
         {
           label: 'Unexplained Total Equity Variance (Reported - Calculated)',
@@ -525,8 +548,8 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                       </td>
                       {equityYears.map((eq) => {
                         const itemKey = `${grp.component}:${row.label}`;
-                        const manual = manualEntries.find((entry) => entry.statementType === 'Changes in Equity' && entry.financialYear === eq.financialYear && entry.itemKey === itemKey);
-                        const val = manual ? manual.value : row.get(eq);
+                        const manual = row.manualInput ? manualEntries.find((entry) => entry.statementType === 'Changes in Equity' && entry.financialYear === eq.financialYear && entry.itemKey === itemKey) : undefined;
+                        const val = row.get(eq);
                         return (
                           <td key={eq.returnId} className="px-3 py-2 text-right font-mono-num whitespace-nowrap">
                             {manual?.status === 'confirmed_unavailable' ? (
@@ -539,7 +562,7 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                             ) : (
                               <span className="font-sans text-[11px] italic text-amber-700">{row.fallback || 'Not available'}</span>
                             )}
-                            {onSaveManualEntry && (val === null || Boolean(manual)) && (
+                            {onSaveManualEntry && row.manualInput && (val === null || Boolean(manual)) && (
                               <div className="flex justify-end">
                                 <ManualStatementEntryControl
                                   statementType="Changes in Equity"
@@ -672,16 +695,23 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                         <td className="px-3 py-2 text-right font-mono-num">
                           {formatAccountingUgx(eq.shareCapitalIntroduced)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
                         <td className="px-3 py-2 text-right font-mono-num">
                           {formatAccountingUgx(eq.shareCapitalIntroduced)}
                         </td>
                       </tr>
                       <tr>
+                        <td className="px-3 py-2 text-slate-800">Other Reserves Movement</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">{formatAccountingUgx(eq.otherReservesMovements)}</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">{formatAccountingUgx(eq.otherReservesMovements)}</td>
+                      </tr>
+                      <tr>
                         <td className="px-3 py-2 text-slate-800">Profit / (Loss) for the Year</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
                         <td className="px-3 py-2 text-right font-mono-num">
                           {formatAccountingUgx(eq.profitForYear)}
                         </td>
@@ -691,8 +721,8 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                       </tr>
                       <tr>
                         <td className="px-3 py-2 text-slate-800">Dividends Declared / Proposed</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
                         <td className="px-3 py-2 text-right font-mono-num">
                           {eq.dividendsDeclared !== null
                             ? formatAccountingUgx(-eq.dividendsDeclared)
@@ -744,8 +774,12 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                         }
                       >
                         <td className="px-3 py-2">Unexplained Variance (Reported - Calculated)</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
-                        <td className="px-3 py-2 text-right font-mono-num">0.00</td>
+                        <td className="px-3 py-2 text-right font-mono-num">
+                          {eq.closingShareCapitalReported !== null && eq.closingShareCapitalCalculated !== null ? formatAccountingUgx(eq.closingShareCapitalReported - eq.closingShareCapitalCalculated) : 'N/A'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono-num">
+                          {eq.closingOtherReservesReported !== null && eq.closingOtherReservesCalculated !== null ? formatAccountingUgx(eq.closingOtherReservesReported - eq.closingOtherReservesCalculated) : 'N/A'}
+                        </td>
                         <td className="px-3 py-2 text-right font-mono-num">
                           {formatAccountingUgx(eq.retainedEarningsVariance)}
                         </td>
