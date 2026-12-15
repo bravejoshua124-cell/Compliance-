@@ -75,6 +75,12 @@ export interface DynamicTableRecord {
     value: number | null;
     status: FieldStatus;
   }>;
+  /** Decoded row payloads saved by URA in hidden id_<tableId>_<row> inputs. */
+  sourceRows?: Array<{
+    sourceId: string;
+    sourceName: string;
+    fields: Record<string, string>;
+  }>;
   hasRows: boolean;
 }
 
