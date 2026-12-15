@@ -19,6 +19,16 @@ import {
 
 const TOLERANCE_EXACT = 0.01;
 
+function isConsecutiveFinancialYear(previousYear: string, currentYear: string): boolean {
+  const getStartYear = (label: string): number | null => {
+    const match = label.trim().match(/^(20\\d{2})(?:\\s*\\/\\s*(?:\\d{2}|20\\d{2}))?$/);
+    return match ? Number(match[1]) : null;
+  };
+  const previousStart = getStartYear(previousYear);
+  const currentStart = getStartYear(currentYear);
+  return previousStart !== null && currentStart !== null && currentStart === previousStart + 1;
+}
+
 export type StandardCheckStatus = 'PASS' | 'REVIEW' | 'FAILED' | 'INSUFFICIENT DATA' | 'NOT APPLICABLE';
 
 export interface PivotedOpeningClosingCell {
@@ -97,6 +107,7 @@ export function buildOpeningClosingChecks(
     const curr = sortedReturns[i];
     const prevFy = prev.metadata.financialYear;
     const currFy = curr.metadata.financialYear;
+    if (!isConsecutiveFinancialYear(prevFy, currFy)) continue;
     const pv = (k: string) => getEffectiveFieldValue(prev.fields[k]);
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
 
@@ -365,13 +376,17 @@ export function buildCashFlowStatements(
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
-    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
+    const prev = candidatePrev && isConsecutiveFinancialYear(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+      ? candidatePrev
+      : null;
+    const skippedComparativeYear = candidatePrev !== null && prev === null;
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
     const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
 
     const fy = curr.metadata.financialYear;
     const prevFy = prev ? prev.metadata.financialYear : null;
-    const snapshotInitialYear = !prev && examinationProfile?.returnHistory === 'snapshot_initial_year';
+    const snapshotInitialYear = i === 0 && examinationProfile?.returnHistory === 'snapshot_initial_year';
     const lines: CashFlowLineItem[] = [];
     const warnings: string[] = [];
 
@@ -466,7 +481,9 @@ export function buildCashFlowStatements(
     let netFinancingCashFlow: number | null = null;
 
     if (!prev) {
-      if (!snapshotInitialYear) warnings.push('No preceding return is included; opening balances and comparative working-capital movements require supporting information.');
+      if (!snapshotInitialYear) warnings.push(skippedComparativeYear
+        ? `The immediately preceding financial year before ${fy} is not included; comparative working-capital movements and opening cash require supporting information.`
+        : 'No preceding return is included; opening balances and comparative working-capital movements require supporting information.');
       lines.push({
         id: 'cf_wc_missing',
         section: 'Operating Activities',
@@ -475,7 +492,9 @@ export function buildCashFlowStatements(
         basis: snapshotInitialYear ? 'Not applicable' : 'Requires supporting information',
         assumptionNote: snapshotInitialYear
           ? 'Initial year in the examination dataset. No preceding return is in scope, so year-on-year movements are not assessed; this does not establish the taxpayer’s commencement date.'
-          : 'No preceding Balance Sheet is included in the examination dataset.',
+          : skippedComparativeYear
+            ? 'The immediately preceding financial year is not included in the uploaded dataset.'
+            : 'No preceding Balance Sheet is included in the examination dataset.',
       });
       const firstYearTax = resolveCashTaxPaid(cv);
       const taxPaidSingle = applyManualCashFlowValue(fy, 'cf_tax_paid', firstYearTax.amount);
@@ -608,7 +627,9 @@ export function buildCashFlowStatements(
         basis: snapshotInitialYear ? 'Not applicable' : 'Not available',
         assumptionNote: snapshotInitialYear
           ? 'Opening cash is outside the selected examination snapshot; obtain opening bank/cash records if a full cash reconciliation is required.'
-          : 'Opening cash is not available from a preceding return.',
+          : skippedComparativeYear
+            ? 'Opening cash from the immediately preceding financial year is not included in the uploaded dataset.'
+            : 'Opening cash is not available from a preceding return.',
       });
       lines.push({
         id: 'cf_calc_close_cash',
@@ -1122,7 +1143,10 @@ export function buildChangesInEquity(
 
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
-    const prev = i > 0 ? sortedReturns[i - 1] : null;
+    const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
+    const prev = candidatePrev && isConsecutiveFinancialYear(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+      ? candidatePrev
+      : null;
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
     const pv = (k: string) => (prev ? getEffectiveFieldValue(prev.fields[k]) : null);
     const notes: string[] = [];
