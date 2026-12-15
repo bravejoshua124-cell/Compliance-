@@ -745,8 +745,12 @@ export function buildCashFlowStatements(
     if (manualCashFlowEntry(fy, 'cf_tax_paid')) {
       taxBasis = taxPaidCash !== null ? 'Officer-provided' : 'Not available';
       taxNote = manualCashFlowEntry(fy, 'cf_tax_paid')?.note || 'Officer-provided cash tax payment';
-      for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
-        if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
+      if (taxPaidCash !== null) {
+        for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
+          if (warnings[warningIndex].startsWith('Tax cash outflow unconfirmed')) warnings.splice(warningIndex, 1);
+        }
+      } else if (!warnings.some((warning) => warning.startsWith('Tax cash outflow unconfirmed'))) {
+        warnings.push('Tax cash outflow remains unavailable after officer review.');
       }
     }
 
