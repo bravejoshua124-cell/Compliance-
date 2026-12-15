@@ -203,8 +203,8 @@ export default function App() {
 
   const manualStatementEntries = activeWorkspace?.manualStatementEntries || [];
   const cashFlowStatements = useMemo(
-    () => buildCashFlowStatements(sortedReturns, manualStatementEntries),
-    [sortedReturns, manualStatementEntries]
+    () => buildCashFlowStatements(sortedReturns, manualStatementEntries, activeWorkspace?.examinationProfile),
+    [sortedReturns, manualStatementEntries, activeWorkspace?.examinationProfile]
   );
 
   const changesInEquity = useMemo(
