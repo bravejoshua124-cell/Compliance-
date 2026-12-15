@@ -113,10 +113,15 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
             Operating, Investing & Financing cash flows (UGX; outflows in brackets)
           </p>
           <p className="mt-2 max-w-4xl text-[11px] leading-relaxed text-slate-600">
-            Reported = filed-return figure. Calc. = arithmetic from reported inputs. Est. = an indicative balance-sheet proxy, not confirmed cash movement.
-            Verify estimates against bank, loan, asset-purchase and dividend records. Section C tax assessed is not cash paid; cash tax uses Section H payment lines and excludes WHT credits.
-            {showTechnicalNotes ? ' Detailed mode shows the full basis and supporting notes.' : ' Estimated movements include a short explanation; Detailed Review View shows the full calculation basis.'}
+            Reported values come from the filed return. Calculated values are derived from disclosed figures. Estimates are balance-sheet proxies, not confirmed cash movements. Section C tax assessed is not cash paid; cash tax uses Section H payment lines and excludes WHT credits.
+            {showTechnicalNotes ? ' Detailed mode shows the calculation basis and supporting notes.' : ' Estimated movements include a short explanation; Detailed Review View shows the full notes.'}
           </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
+            <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-700">Reported · filed return</span>
+            <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-slate-600">Calc. · derived</span>
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800">Est. · verify cash movement</span>
+            <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-sky-800">N/A · baseline</span>
+          </div>
         </div>
         <div className="text-xs text-slate-500">
           {statements.length} financial year{statements.length > 1 ? 's' : ''} · UGX
@@ -275,8 +280,8 @@ export const CashFlowStatementView: React.FC<CashFlowStatementViewProps> = ({
                               {cell?.basis === 'Requires supporting information' ? 'Review required' : cell?.basis || 'Not available'}
                             </span>
                           )}
-                          {isCalculatedTotal ? (
-                            <div className="mt-1 text-[10px] text-slate-500">Calculated by system from the underlying figures</div>
+                          {!showTechnicalNotes && isCalculatedTotal && cell?.basis === 'Calculated' ? (
+                            <div className="mt-0.5 text-[10px] text-slate-500">Calc.</div>
                           ) : onSaveManualEntry && MANUAL_CASH_FLOW_INPUT_ROW_IDS.has(row.canonicalId) && (amount === null || cell?.basis === 'Requires supporting information' || cell?.basis === 'Estimated' || Boolean(manual)) && (
                             <div className="flex justify-end">
                               <ManualStatementEntryControl
