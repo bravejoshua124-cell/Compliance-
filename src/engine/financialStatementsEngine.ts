@@ -11,6 +11,7 @@ import type {
   TaxpayerExaminationProfile,
 } from '../types/ura';
 import {
+  areConsecutiveFinancialYears,
   formatSignedUgx,
   formatUgx,
   getEffectiveFieldStatus,
@@ -18,16 +19,6 @@ import {
 } from './comparativeEngine';
 
 const TOLERANCE_EXACT = 0.01;
-
-function isConsecutiveFinancialYear(previousYear: string, currentYear: string): boolean {
-  const getStartYear = (label: string): number | null => {
-    const match = label.trim().match(/^(20\d{2})(?:\s*\/\s*(?:\d{2}|20\d{2}))?$/);
-    return match ? Number(match[1]) : null;
-  };
-  const previousStart = getStartYear(previousYear);
-  const currentStart = getStartYear(currentYear);
-  return previousStart !== null && currentStart !== null && currentStart === previousStart + 1;
-}
 
 export type StandardCheckStatus = 'PASS' | 'REVIEW' | 'FAILED' | 'INSUFFICIENT DATA' | 'NOT APPLICABLE';
 
@@ -107,7 +98,7 @@ export function buildOpeningClosingChecks(
     const curr = sortedReturns[i];
     const prevFy = prev.metadata.financialYear;
     const currFy = curr.metadata.financialYear;
-    if (!isConsecutiveFinancialYear(prevFy, currFy)) continue;
+    if (!areConsecutiveFinancialYears(prevFy, currFy)) continue;
     const pv = (k: string) => getEffectiveFieldValue(prev.fields[k]);
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
 
@@ -377,7 +368,7 @@ export function buildCashFlowStatements(
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
     const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
-    const prev = candidatePrev && isConsecutiveFinancialYear(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+    const prev = candidatePrev && areConsecutiveFinancialYears(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
       ? candidatePrev
       : null;
     const skippedComparativeYear = candidatePrev !== null && prev === null;
@@ -1149,7 +1140,7 @@ export function buildChangesInEquity(
   for (let i = 0; i < sortedReturns.length; i++) {
     const curr = sortedReturns[i];
     const candidatePrev = i > 0 ? sortedReturns[i - 1] : null;
-    const prev = candidatePrev && isConsecutiveFinancialYear(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
+    const prev = candidatePrev && areConsecutiveFinancialYears(candidatePrev.metadata.financialYear, curr.metadata.financialYear)
       ? candidatePrev
       : null;
     const cv = (k: string) => getEffectiveFieldValue(curr.fields[k]);
