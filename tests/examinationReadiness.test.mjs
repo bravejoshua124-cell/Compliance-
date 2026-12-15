@@ -99,3 +99,18 @@ test('missing registered obligations and verification basis prevent readiness', 
   assert.ok(result.missingProfileDetails.includes('Registered tax obligations'));
   assert.ok(result.missingProfileDetails.includes('Officer verification basis for return history and commencement'));
 });
+
+
+test('snapshot baseline is not mistaken for the taxpayer first year of operation', () => {
+  const result = buildExaminationReadiness(baseWorkspace({
+    returnHistory: 'snapshot_initial_year',
+    businessCommencementDate: '2018-03-01',
+    taxRegistrationDate: '2018-04-10',
+    registeredObligations: 'Income Tax, VAT',
+    officerNotes: 'Only selected years supplied; commencement verified from registration records.',
+    checklist: completeChecklist,
+  }));
+  assert.equal(result.status, 'Ready with limitations');
+  assert.equal(result.firstReturnBaseline, true);
+  assert.equal(result.classificationLabel, 'Initial year in examination snapshot — earlier operations not determined');
+});
