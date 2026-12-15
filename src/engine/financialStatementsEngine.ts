@@ -832,6 +832,13 @@ export function buildCashFlowStatements(
     if (manualCashFlowEntry(fy, 'cf_inv_ppe')) {
       ppeBasis = ppeAdditionsCash !== null ? 'Officer-provided' : 'Not available';
       ppeNote = manualCashFlowEntry(fy, 'cf_inv_ppe')?.note || 'Officer-provided verified cash payment for PPE';
+      if (ppeAdditionsCash !== null) {
+        for (let warningIndex = warnings.length - 1; warningIndex >= 0; warningIndex--) {
+          if (warnings[warningIndex].startsWith('PPE additions unverified') || warnings[warningIndex].startsWith('Gross PPE movement used as cash estimate')) {
+            warnings.splice(warningIndex, 1);
+          }
+        }
+      }
     }
 
     lines.push({
