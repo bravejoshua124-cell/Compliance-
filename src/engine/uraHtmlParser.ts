@@ -598,28 +598,87 @@ function extractGenericDynamicTable(
       headers: [],
       rows: [],
       totals: [],
+      sourceRows: [],
       hasRows: false,
     };
   }
 
   const trs = Array.from(table.querySelectorAll('tr'));
   let headers: string[] = [];
+  let headerRowIndex = -1;
+  let secondaryHeaderRowIndex = -1;
   const rows: Array<Record<string, string>> = [];
   const totals: DynamicTableRecord['totals'] = [];
+  const sourceRows: NonNullable<DynamicTableRecord['sourceRows']> = [];
 
-  for (const tr of trs) {
-    const ths = Array.from(tr.querySelectorAll('th'));
-    if (ths.length > 0 && headers.length === 0) {
-      headers = ths.map((th) => cleanText(th.textContent));
-      continue;
+  // Find the first heading row. Older eTax templates use TD, not TH, for headings.
+  for (let i = 0; i < trs.length; i++) {
+    const tr = trs[i];
+    const hasEncodedPayload = Array.from(tr.querySelectorAll('input')).some(
+      (inp) =>
+        (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+        getInputValueAttr(inp).includes('****')
+    );
+    if (hasEncodedPayload) continue;
+    const cells = Array.from(tr.querySelectorAll('th, td'));
+    if (cells.length === 0) continue;
+    const candidate = cells.map((cell) => cleanText(cell.textContent));
+    const hasNumericCell = candidate.some((cell) => parseNumericValue(cell).value !== null);
+    if (hasNumericCell || !candidate.some(Boolean)) continue;
+
+    const nextTr = trs[i + 1];
+    const nextCells = nextTr ? Array.from(nextTr.querySelectorAll('th, td')) : [];
+    const nextHasPayload = nextTr
+      ? Array.from(nextTr.querySelectorAll('input')).some(
+          (inp) =>
+            (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+            getInputValueAttr(inp).includes('****')
+        )
+      : false;
+    const nextCandidate = nextCells.map((cell) => cleanText(cell.textContent));
+    const nextIsSubheading =
+      !nextHasPayload &&
+      nextCells.length > 0 &&
+      nextCandidate.every((cell) => cell && parseNumericValue(cell).value === null);
+
+    const expanded: string[] = [];
+    let subheadingIndex = 0;
+    for (const cell of cells) {
+      const label = cleanText(cell.textContent);
+      const span = Math.max(1, Number(cell.getAttribute('colspan') || '1'));
+      if (span > 1) {
+        for (let part = 0; part < span; part++) {
+          const subLabel = nextIsSubheading ? nextCandidate[subheadingIndex] : '';
+          expanded.push(subLabel ? `${label} - ${subLabel}` : label);
+          subheadingIndex++;
+        }
+      } else {
+        expanded.push(label);
+      }
     }
+    headers = expanded;
+    headerRowIndex = i;
+    if (nextIsSubheading) secondaryHeaderRowIndex = i + 1;
+    break;
+  }
 
+  for (let i = 0; i < trs.length; i++) {
+    if (i === headerRowIndex || i === secondaryHeaderRowIndex) continue;
+    const tr = trs[i];
     const rowTxt = cleanText(tr.textContent);
-    if (/not available/i.test(rowTxt)) continue;
+    if (!rowTxt || /not available/i.test(rowTxt)) continue;
+
+    const inputs = Array.from(tr.querySelectorAll('input'));
+    const encodedRowInput = inputs.find(
+      (inp) =>
+        (inp.id?.startsWith(`id_${tableId}_`) || inp.name?.startsWith(`${tableId}_`)) &&
+        getInputValueAttr(inp).includes('****')
+    );
+    const tds = Array.from(tr.querySelectorAll('td'));
 
     const totalInputs = Array.from(tr.querySelectorAll('input[id^="total_"], input[id^="in_"]'));
-    if (totalInputs.length > 0 || /^total\b/i.test(rowTxt)) {
-      for (const inp of Array.from(tr.querySelectorAll('input'))) {
+    if (!encodedRowInput && (totalInputs.length > 0 || /^total\b/i.test(rowTxt))) {
+      for (const inp of inputs) {
         if (inp.type === 'button' || inp.type === 'hidden') continue;
         const raw = getInputValueAttr(inp);
         const parsed = parseNumericValue(raw);
@@ -635,20 +694,38 @@ function extractGenericDynamicTable(
       continue;
     }
 
-    const tds = Array.from(tr.querySelectorAll('td'));
     if (tds.length === 0) continue;
     const rowObj: Record<string, string> = {};
     let hasMeaningful = false;
-    tds.forEach((td, i) => {
+    tds.forEach((td, cellIndex) => {
       const visibleInp = td.querySelector('input:not([type="hidden"]):not([type="button"])') as HTMLInputElement | null;
       const val = visibleInp ? cleanText(getInputValueAttr(visibleInp)) : cleanText(td.textContent);
-      const colName = headers[i] || `Col ${i + 1}`;
-      rowObj[colName] = val;
-      if (val) hasMeaningful = true;
+      const colName = headers[cellIndex] || `Col ${cellIndex + 1}`;
+      if (val) {
+        rowObj[colName] = val;
+        hasMeaningful = true;
+      }
     });
-    if (hasMeaningful) {
-      rows.push(rowObj);
+
+    // URA serialises dynamic schedule rows in hidden id_<tableId>_<row> inputs.
+    // Keep the decoded payload separately from display cells so the exact source
+    // field names/codes remain available for audit and future field-level mapping.
+    if (encodedRowInput) {
+      const sourceFields = parseEncodedDynamicField(getInputValueAttr(encodedRowInput));
+      sourceRows.push({
+        sourceId: encodedRowInput.id || `${tableId}_row_${sourceRows.length + 1}`,
+        sourceName: encodedRowInput.name || encodedRowInput.id || `${tableId}_${sourceRows.length + 1}`,
+        fields: sourceFields,
+      });
+      if (!hasMeaningful) {
+        for (const [key, value] of Object.entries(sourceFields)) {
+          rowObj[key] = value;
+          if (value) hasMeaningful = true;
+        }
+      }
     }
+
+    if (hasMeaningful) rows.push(rowObj);
   }
 
   return {
@@ -658,10 +735,10 @@ function extractGenericDynamicTable(
     headers,
     rows,
     totals,
-    hasRows: rows.length > 0,
+    sourceRows,
+    hasRows: rows.length > 0 || sourceRows.length > 0,
   };
 }
-
 function findMetadataCellValue(doc: Document, labelPatterns: RegExp[]): string {
   const tds = Array.from(doc.querySelectorAll('td, th'));
   for (let i = 0; i < tds.length; i++) {
