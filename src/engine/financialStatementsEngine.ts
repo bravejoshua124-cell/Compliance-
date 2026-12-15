@@ -1108,7 +1108,7 @@ export function buildChangesInEquity(
       : null;
     const openSc: number | null = manualEquityValue(fy, 'Issued Share Capital:Opening Share Capital', prev ? prevCloseSc : null);
     const scIntroduced: number | null =
-      prev && openSc !== null && repCloseSc !== null
+      openSc !== null && repCloseSc !== null
         ? Number((repCloseSc - openSc).toFixed(2))
         : null;
     if (!prev) {
@@ -1125,7 +1125,7 @@ export function buildChangesInEquity(
       : null;
     const openOtherRes: number | null = manualEquityValue(fy, 'Other Reserves:Opening Other Reserves', prev ? prevCloseOtherRes : null);
     const otherResMov: number | null =
-      prev && openOtherRes !== null && repCloseOtherRes !== null
+      openOtherRes !== null && repCloseOtherRes !== null
         ? Number((repCloseOtherRes - openOtherRes).toFixed(2))
         : null;
 
