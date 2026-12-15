@@ -402,6 +402,12 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
           manualInput: true,
         },
         {
+          label: 'Prior-Period Adjustments (net)',
+          get: (e) => e.priorPeriodAdjustments,
+          fallback: 'Not entered / confirmed',
+          manualInput: true,
+        },
+        {
           label: 'Calculated Closing Retained Earnings',
           get: (e) => e.closingRetainedEarningsCalculated,
           bold: true,
@@ -737,6 +743,13 @@ export const ChangesInEquityView: React.FC<ChangesInEquityViewProps> = ({
                             ? formatAccountingUgx(-eq.dividendsDeclared)
                             : 'N/A'}
                         </td>
+                      </tr>
+                      <tr>
+                        <td className="px-3 py-2 text-slate-800">Prior-Period Adjustments (net)</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">—</td>
+                        <td className="px-3 py-2 text-right font-mono-num">{formatAccountingUgx(eq.priorPeriodAdjustments)}</td>
+                        <td className="px-3 py-2 text-right font-mono-num">{formatAccountingUgx(eq.priorPeriodAdjustments)}</td>
                       </tr>
                       <tr className="bg-slate-50 font-semibold">
                         <td className="px-3 py-2 text-slate-900">Calculated Closing Balance</td>

@@ -191,6 +191,17 @@ test('manual equity source inputs recalculate closing balances without overridin
     note: 'Verified to signed accounts',
     sourceReference: 'Signed accounts page 8',
     updatedAt: '2026-12-15T00:00:00.000Z',
+  }, {
+    id: 'manual-prior-period-adjustments',
+    statementType: 'Changes in Equity',
+    financialYear: '2024/25',
+    itemKey: 'Retained Earnings:Prior-Period Adjustments',
+    itemLabel: 'Prior-Period Adjustments (net)',
+    value: 0,
+    status: 'entered',
+    note: 'Reviewed ledger; no prior-period adjustments identified.',
+    sourceReference: 'General ledger review',
+    updatedAt: '2026-12-15T00:00:00.000Z',
   }];
 
   const equity = buildChangesInEquity([previous, current], manualEntries)[1];
@@ -256,4 +267,48 @@ test('verified PPE cash payment replaces estimate and clears its warning', () =>
   assert.equal(statement.lines.find((line) => line.id === 'cf_inv_ppe').basis, 'Officer-provided');
   assert.equal(statement.netInvestingCashFlow, -100);
   assert.ok(!statement.warnings.some((warning) => warning.startsWith('PPE additions unverified')));
+});
+
+test('retained earnings reconciliation includes supported prior-period adjustments', () => {
+  const ret = returnRecord({
+    srcFundTotalShareCapital: 100,
+    srcFundTotalReserve: 150,
+    scrFundProfitLoss: 50,
+    srcFundTotFund: 250,
+    prftLossProfitAfterTax: 30,
+    prftLossPropsdDividend: 5,
+    prftLossBalProfitBfwd: 20,
+  });
+  const manualEntries = [{
+    id: 'prior-period-adjustment',
+    statementType: 'Changes in Equity',
+    financialYear: '2024/25',
+    itemKey: 'Retained Earnings:Prior-Period Adjustments',
+    itemLabel: 'Prior-Period Adjustments (net)',
+    value: 7,
+    status: 'entered',
+    note: 'Verified against prior-period journal',
+    sourceReference: 'Journal JV-014',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+  }];
+  const equity = buildChangesInEquity([ret], manualEntries)[0];
+  assert.equal(equity.priorPeriodAdjustments, 7);
+  assert.equal(equity.closingRetainedEarningsCalculated, 52);
+  assert.equal(equity.retainedEarningsVariance, -2);
+});
+
+test('retained earnings closing balance stays unavailable until prior-period adjustments are entered or confirmed nil', () => {
+  const ret = returnRecord({
+    srcFundTotalShareCapital: 100,
+    srcFundTotalReserve: 150,
+    scrFundProfitLoss: 50,
+    srcFundTotFund: 250,
+    prftLossProfitAfterTax: 30,
+    prftLossPropsdDividend: 5,
+    prftLossBalProfitBfwd: 20,
+  });
+  const equity = buildChangesInEquity([ret])[0];
+  assert.equal(equity.priorPeriodAdjustments, null);
+  assert.equal(equity.closingRetainedEarningsCalculated, null);
+  assert.ok(equity.notes.some((note) => note.includes('Prior-period adjustments')));
 });
