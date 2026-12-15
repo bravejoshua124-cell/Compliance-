@@ -199,3 +199,61 @@ test('manual equity source inputs recalculate closing balances without overridin
   assert.equal(equity.closingTotalEquityCalculated, 190);
   assert.equal(equity.retainedEarningsVariance, -10);
 });
+
+test('verified PPE cash payment replaces estimate and clears its warning', () => {
+  const common = {
+    prftLossProfitBfrTax: 0,
+    prftLossDepreciation: 0,
+    prftLossFactDepr: 0,
+    prftLossAssetDisposalLoss: 0,
+    prftLossDispDeprcbleProfit: 0,
+    prftLossUnRealExchng: 0,
+    prftLossOthrUnRealizedGain: 0,
+    appFundTotalInventory: 0,
+    appFundAcntRcvble: 0,
+    appFundOthrCurrAsset: 0,
+    appFundTotLoanAdvncs: 0,
+    appFundSundryCrdtrs: 0,
+    appFundTotCurrLiab: 0,
+    appFundTotalProvision: 0,
+    appFundProvisionForIT: 0,
+    appFundProvDividend: 0,
+    appFundTotFixedAsset: 1000,
+    appFundTotalInvest: 0,
+    srcFundTotalShareCapital: 0,
+    srcFundTotLoanFund: 0,
+    prftLossPropsdDividend: 0,
+    appFundTotBalAvailable: 0,
+    compuTaxLiaTotTaxPaid: 0,
+    prftLossProvIncmTax: 0,
+  };
+  const previous = returnRecord(common);
+  previous.id = 'previous';
+  previous.metadata.financialYear = '2023/24';
+  const current = returnRecord({
+    ...common,
+    appFundTotFixedAsset: 1100,
+    addDurInitAllowTotal: 100,
+    dispDurYearTotal: 0,
+  });
+  current.id = 'current';
+  current.metadata.financialYear = '2024/25';
+  const manualEntries = [{
+    id: 'manual-ppe',
+    statementType: 'Cash Flow',
+    financialYear: '2024/25',
+    itemKey: 'cf_inv_ppe',
+    itemLabel: 'Purchase of Property, Plant & Equipment',
+    value: -100,
+    status: 'entered',
+    note: 'Verified against supplier payment and bank statement',
+    sourceReference: 'Payment voucher PV-001',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+  }];
+
+  const statement = buildCashFlowStatements([previous, current], manualEntries)[1];
+  assert.equal(statement.lines.find((line) => line.id === 'cf_inv_ppe').amount, -100);
+  assert.equal(statement.lines.find((line) => line.id === 'cf_inv_ppe').basis, 'Officer-provided');
+  assert.equal(statement.netInvestingCashFlow, -100);
+  assert.ok(!statement.warnings.some((warning) => warning.startsWith('PPE additions unverified')));
+});
