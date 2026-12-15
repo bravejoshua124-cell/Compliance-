@@ -1090,7 +1090,9 @@ export function buildChangesInEquity(
       }
       return sumOtherReservesIfComplete(getValue);
     };
-    const repCloseOtherRes = deriveOtherReserves(cv);
+    const repCloseOtherRes = deriveOtherReserves((key) =>
+      key === 'scrFundProfitLoss' ? repCloseRe : cv(key)
+    );
 
     const profitForYear = manualEquityValue(fy, 'Retained Earnings:Profit / (Loss) After Tax for the Year', cv('prftLossProfitAfterTax'));
     const dividendEntry = manualEntries.find((entry) => entry.statementType === 'Changes in Equity' && entry.financialYear === fy && entry.itemKey === 'Retained Earnings:Dividends Declared / Proposed');
@@ -1101,7 +1103,9 @@ export function buildChangesInEquity(
 
     // Share Capital opening/introduced:
     // URA Section E reports closing share capital only; when prior return exists, compare prior closing share capital
-    const prevCloseSc = pv('srcFundTotalShareCapital');
+    const prevCloseSc = prev
+      ? manualEquityValue(prevFy!, 'Issued Share Capital:Reported Closing Share Capital (Balance Sheet)', pv('srcFundTotalShareCapital'))
+      : null;
     const openSc: number | null = manualEquityValue(fy, 'Issued Share Capital:Opening Share Capital', prev ? prevCloseSc : null);
     const scIntroduced: number | null =
       prev && openSc !== null && repCloseSc !== null
@@ -1114,7 +1118,11 @@ export function buildChangesInEquity(
     }
 
     // Other Reserves opening/movement
-    const prevCloseOtherRes = prev ? deriveOtherRes(pv) : null;
+    const prevCloseOtherRes = prev
+      ? deriveOtherReserves((key) => key === 'scrFundProfitLoss'
+        ? manualEquityValue(prevFy!, 'Retained Earnings:Reported Closing Retained Earnings (Balance Sheet)', pv(key))
+        : pv(key))
+      : null;
     const openOtherRes: number | null = manualEquityValue(fy, 'Other Reserves:Opening Other Reserves', prev ? prevCloseOtherRes : null);
     const otherResMov: number | null =
       prev && openOtherRes !== null && repCloseOtherRes !== null
@@ -1123,7 +1131,9 @@ export function buildChangesInEquity(
 
     // Retained Earnings: prefer explicitly reported P&L Profit Brought Forward (prftLossBalProfitBfwd)
     const openingRe = plBfwd;
-    const prevCloseRe = pv('scrFundProfitLoss');
+    const prevCloseRe = prev
+      ? manualEquityValue(prevFy!, 'Retained Earnings:Reported Closing Retained Earnings (Balance Sheet)', pv('scrFundProfitLoss'))
+      : null;
     const continuityVar =
       prev && prevCloseRe !== null && openingRe !== null
         ? Number((openingRe - prevCloseRe).toFixed(2))
