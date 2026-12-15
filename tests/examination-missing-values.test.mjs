@@ -312,3 +312,92 @@ test('retained earnings closing balance stays unavailable until prior-period adj
   assert.equal(equity.closingRetainedEarningsCalculated, null);
   assert.ok(equity.notes.some((note) => note.includes('Prior-period adjustments')));
 });
+
+ 
+test('working-capital subtotal calculates from inventory, receivables and payables when optional components are unavailable', () => {
+  const previous = returnRecord({
+    prftLossProfitBfrTax: 100, prftLossDepreciation: 0, prftLossFactDepr: 0,
+    prftLossAssetDisposalLoss: 0, prftLossDispDeprcbleProfit: 0,
+    prftLossUnRealExchng: 0, prftLossOthrUnRealizedGain: 0,
+    appFundTotalInventory: 100, appFundAcntRcvble: 50, appFundSundryCrdtrs: 40,
+    compuTaxLiaSelfAss: 0, compuTaxLiaTotProvTax: 0, compuTaxLiaTotTaxPaid: 0,
+  });
+  previous.id = 'previous'; previous.metadata.financialYear = '2023/24';
+  const current = returnRecord({
+    prftLossProfitBfrTax: 100, prftLossDepreciation: 0, prftLossFactDepr: 0,
+    prftLossAssetDisposalLoss: 0, prftLossDispDeprcbleProfit: 0,
+    prftLossUnRealExchng: 0, prftLossOthrUnRealizedGain: 0,
+    appFundTotalInventory: 120, appFundAcntRcvble: 70, appFundSundryCrdtrs: 60,
+    appFundOthrCurrAsset: null, appFundTotLoanAdvncs: null, appFundTotCurrLiab: null,
+    appFundTotalProvision: null, appFundProvisionForIT: null, appFundProvDividend: null,
+    compuTaxLiaSelfAss: 0, compuTaxLiaTotProvTax: 0, compuTaxLiaTotTaxPaid: 0,
+  });
+  current.id = 'current'; current.metadata.financialYear = '2024/25';
+  const statement = buildCashFlowStatements([previous, current])[1];
+  const wc = statement.lines.find((line) => line.id === 'cf_wc_missing');
+  assert.equal(wc.amount, -20);
+  assert.equal(wc.basis, 'Calculated');
+  assert.match(wc.assumptionNote, /Other current assets\/advances excluded/);
+  assert.equal(statement.lines.find((line) => line.id === 'cf_cash_ops').amount, 80);
+});
+
+test('snapshot initial year is marked not applicable rather than missing comparative data', () => {
+  const ret = returnRecord({
+    prftLossProfitBfrTax: 100, prftLossDepreciation: 0, prftLossFactDepr: 0,
+    prftLossAssetDisposalLoss: 0, prftLossDispDeprcbleProfit: 0,
+    prftLossUnRealExchng: 0, prftLossOthrUnRealizedGain: 0,
+    compuTaxLiaSelfAss: 0, compuTaxLiaTotProvTax: 0, compuTaxLiaTotTaxPaid: 0,
+    appFundTotBalAvailable: 500,
+  });
+  const profile = {
+    returnHistory: 'snapshot_initial_year', businessCommencementDate: '',
+    taxRegistrationDate: '', registeredObligations: 'Income Tax',
+    officerNotes: 'Only selected returns supplied for this examination.', checklist: {},
+  };
+  const statement = buildCashFlowStatements([ret], [], profile)[0];
+  assert.equal(statement.lines.find((line) => line.id === 'cf_wc_missing').basis, 'Not applicable');
+  assert.match(statement.lines.find((line) => line.id === 'cf_wc_missing').assumptionNote, /does not establish the taxpayer/);
+  assert.equal(statement.lines.find((line) => line.id === 'cf_open_cash').basis, 'Not applicable');
+  assert.equal(statement.baselinePeriod, true);
+});
+
+test('cash tax paid uses Section H cash payment components and excludes withholding credits', () => {
+  const common = {
+    appFundTotalInventory: 0, appFundAcntRcvble: 0, appFundSundryCrdtrs: 0,
+    appFundOthrCurrAsset: 0, appFundTotLoanAdvncs: 0, appFundTotCurrLiab: 0,
+    appFundTotalProvision: 0, appFundProvisionForIT: 0, appFundProvDividend: 0,
+    appFundTotFixedAsset: 0, addDurInitAllowTotal: 0, dispDurYearTotal: 0,
+    appFundTotalInvest: 0, srcFundTotalShareCapital: 0, srcFundTotLoanFund: 0,
+    prftLossPropsdDividend: 0, appFundTotBalAvailable: 100,
+    prftLossDepreciation: 0, prftLossFactDepr: 0, prftLossAssetDisposalLoss: 0,
+    prftLossDispDeprcbleProfit: 0, prftLossUnRealExchng: 0, prftLossOthrUnRealizedGain: 0,
+    compuTaxLiaSelfAss: 0, compuTaxLiaTotProvTax: 0, compuTaxLiaTotTaxPaid: 0,
+    compuTaxLiaTaxWithHeld: 0, schWthdGrossTax: 0,
+  };
+  const previous = returnRecord(common);
+  previous.id = 'previous'; previous.metadata.financialYear = '2023/24';
+  const current = returnRecord({
+    ...common, prftLossProfitBfrTax: 100, appFundTotBalAvailable: 90,
+    compuTaxLiaSelfAss: 50, compuTaxLiaTotProvTax: 20, compuTaxLiaTotTaxPaid: 170,
+    compuTaxLiaTaxWithHeld: 100, schWthdGrossTax: 100,
+    chrgIncmTaxAsetLossSTaxAssed: 500,
+  });
+  current.id = 'current'; current.metadata.financialYear = '2024/25';
+  const tax = buildCashFlowStatements([previous, current])[1].lines.find((line) => line.id === 'cf_tax_paid');
+  assert.equal(tax.amount, -70);
+  assert.match(tax.assumptionNote, /WHT credits excluded/);
+});
+
+test('Section C tax assessed is not substituted for missing Section H cash tax paid', () => {
+  const ret = returnRecord({
+    prftLossProfitBfrTax: 100, prftLossDepreciation: 0, prftLossFactDepr: 0,
+    prftLossAssetDisposalLoss: 0, prftLossDispDeprcbleProfit: 0,
+    prftLossUnRealExchng: 0, prftLossOthrUnRealizedGain: 0,
+    compuTaxLiaSelfAss: null, compuTaxLiaTotProvTax: null,
+    compuTaxLiaTotTaxPaid: null, compuTaxLiaTaxWithHeld: null,
+    schWthdGrossTax: null, chrgIncmTaxAsetLossSTaxAssed: 500,
+  });
+  const tax = buildCashFlowStatements([ret])[0].lines.find((line) => line.id === 'cf_tax_paid');
+  assert.equal(tax.amount, null);
+  assert.match(tax.assumptionNote, /Assessment is not proof of cash paid/);
+});
