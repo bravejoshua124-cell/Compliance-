@@ -300,7 +300,8 @@ export function parseNumericValue(raw: string | null | undefined): {
   // include UGX labels, or use accounting suffixes such as "/-".
   let normalized = cleanedRaw
     .replace(/[\u2212\u2012\u2013\u2014]/g, '-')
-    .replace(/^UGX\s*/i, '')
+    .replace(/^(?:UGX|UShs?)\s*:?\s*/i, '')
+    .replace(/\s*(?:UGX|UShs?)$/i, '')
     .replace(/\s*\/-$/, '')
     .replace(/,/g, '')
     .replace(/\s+/g, '');
@@ -440,9 +441,14 @@ function findDescriptorElement(doc: Document, descriptor: FieldDescriptor): Elem
     const cells = Array.from(row.children).filter(
       (child) => child.tagName === 'TD' || child.tagName === 'TH'
     );
-    const labelIndex = cells.findIndex(
-      (cell) => expectedLabels.has(normalizeFieldLabel(cell.textContent || ''))
-    );
+    const labelIndex = cells.findIndex((cell) => {
+      const normalizedLabel = normalizeFieldLabel(cell.textContent || '');
+      return Array.from(expectedLabels).some((expected) =>
+        normalizedLabel === expected ||
+        normalizedLabel.startsWith(`${expected} `) ||
+        (expected.length >= 18 && expected.startsWith(`${normalizedLabel} `))
+      );
+    });
     if (labelIndex < 0) continue;
 
     for (const cell of cells.slice(labelIndex + 1)) {

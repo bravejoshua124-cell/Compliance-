@@ -60,7 +60,7 @@ export const ManualStatementEntryControl: React.FC<ManualStatementEntryControlPr
             </div>
             {!confirmedUnavailable && (
               <label className="block text-xs font-medium text-slate-700">
-                Amount (UGX)
+                {statementType === 'Cash Flow' ? 'Amount (UGX; enter outflows as negative values)' : 'Amount (UGX)'}
                 <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" required className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm font-mono-num" placeholder="Enter verified amount" />
               </label>
             )}

@@ -127,6 +127,9 @@ test('parser maps a template-version field by a unique visible label', () => {
 test('numeric extraction supports accounting negatives and UGX formatting without converting dashes to zero', () => {
   assert.equal(parseNumericValue('(1,234,567.89)').value, -1234567.89);
   assert.equal(parseNumericValue('UGX 2,500/-').value, 2500);
+  assert.equal(parseNumericValue('UGX: 1,250,000').value, 1250000);
+  assert.equal(parseNumericValue('1,250,000 UGX').value, 1250000);
+  assert.equal(parseNumericValue('UShs 3,000/-').value, 3000);
   assert.equal(parseNumericValue('−750').value, -750);
   assert.equal(parseNumericValue('-').value, null);
   assert.equal(parseNumericValue('').status, 'blank');

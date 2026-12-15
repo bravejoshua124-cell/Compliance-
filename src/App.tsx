@@ -201,14 +201,15 @@ export default function App() {
     [sortedReturns, activeWorkspace?.continuityNotes]
   );
 
+  const manualStatementEntries = activeWorkspace?.manualStatementEntries || [];
   const cashFlowStatements = useMemo(
-    () => buildCashFlowStatements(sortedReturns),
-    [sortedReturns]
+    () => buildCashFlowStatements(sortedReturns, manualStatementEntries),
+    [sortedReturns, manualStatementEntries]
   );
 
   const changesInEquity = useMemo(
-    () => buildChangesInEquity(sortedReturns),
-    [sortedReturns]
+    () => buildChangesInEquity(sortedReturns, manualStatementEntries),
+    [sortedReturns, manualStatementEntries]
   );
 
   const validationSummary = useMemo(
