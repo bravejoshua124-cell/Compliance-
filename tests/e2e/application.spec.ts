@@ -53,6 +53,7 @@ test.describe('URA analysis application', () => {
     await page.getByRole('button', { name: 'Detailed Review View' }).click();
     await expect(page.getByText('Assumptions & Notes')).toBeVisible();
     await expect(page.getByText('Basis / Classification')).toBeVisible();
+    await expect(page.getByText(/Detailed review: scroll horizontally to inspect the basis and supporting notes/i)).toBeVisible();
     await page.screenshot({ path: 'test-results/cash-flow-detailed.png', fullPage: true });
   });
 
