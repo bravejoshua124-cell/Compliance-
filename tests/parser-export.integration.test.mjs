@@ -252,3 +252,34 @@ test('empty URA schedules marked Not Available remain empty rather than becoming
     assert.equal(table.sourceRows.length, 0, id + ' should not create source rows');
   }
 });
+
+
+test('2023 URA return template: encoded other-expense rows preserve all descriptions and amounts', () => {
+  const entries = [
+    ['Synthetic signage', '1,650,000.00'],
+    ['Synthetic distribution fuel', '2,483,568.00'],
+    ['Synthetic software renewal', '300,000.00'],
+    ['Synthetic parking charges', '115,000.00'],
+    ['Synthetic certification', '349,906.00'],
+    ['Synthetic water bill', '2,315,042.00'],
+    ['Synthetic trading licence', '150,000.00'],
+    ['Synthetic vehicle repairs', '705,000.00'],
+  ];
+  const rows = entries.map(([description, amount], i) =>
+    '<tr><td>' + (i + 1) + '</td><td>' + description + '</td><td>' + amount +
+    '</td><td><input type="hidden" id="id_prftLossOtherExpns_' + (i + 1) +
+    '" name="prftLossOtherExpns_' + (i + 1) + '" value="prftLossOtherExpnsDesc****' +
+    description + '@@prftLossOtherExpnsAmnt****' + amount + '@@"></td></tr>'
+  ).join('');
+  const table = '<table id="prftLossOtherExpns"><tr><td>Sr.No</td>' +
+    '<td>Other Expenses Description</td><td>Amount</td></tr>' + rows + '</table>';
+  const html = fixtureHtml.replace('</body></html>', table + '</body></html>');
+  const parsed = parseUraHtmlString(html, 'synthetic-2023-expenses.html', html.length, fixtureParser());
+  assert.equal(parsed.otherExpenses.length, 8);
+  assert.equal(parsed.otherExpenses[0].description, 'Synthetic signage');
+  assert.equal(parsed.otherExpenses[0].amount, 1650000);
+  assert.equal(parsed.otherExpenses[7].description, 'Synthetic vehicle repairs');
+  assert.equal(parsed.otherExpenses[7].amount, 705000);
+  assert.equal(parsed.otherExpenses[7].sourceId, 'id_prftLossOtherExpns_8');
+  assert.equal(parsed.otherExpenses[7].rawAttributes.prftLossOtherExpnsAmnt, '705,000.00');
+});
